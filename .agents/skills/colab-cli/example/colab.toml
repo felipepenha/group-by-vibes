@@ -1,0 +1,14 @@
+[session]
+name = "colab-example-cpu"
+lifecycle = "persistent"  # "persistent" (`colab new`) or "ephemeral" (`colab run`)
+
+[resource]
+type = "cpu"              # "cpu", "gpu", or "tpu"
+# accelerator = "T4"      # Required when type = "gpu" (T4, L4, G4, H100, A100) or "tpu" (V5E1, V6E1)
+high_mem = false          # Set true for --high-mem (CPU, T4, A100; Pro/Pro+ only)
+
+[run]
+entrypoint = "main.py"    # Script or notebook to run (relative to this file)
+install_pyproject = true  # Run `colab install -r pyproject.toml` before executing
+sync_dir = true           # Archive & extract this directory to remote_dir before running
+remote_dir = "/content/app" # Target directory on the VM when sync_dir = true

@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "colab-cli": {
+      "source": "felipepenha/agents",
+      "commit": "1afa24d4181ef5c1706021deb2d26b2b1c7b9e7e",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/colab-cli/SKILL.md",
+      "computedHash": "7648b10946ef212cf92295ef65e8110b6865be3fb8be1c179afc54ad075b5567"
+    }
+  }
+}

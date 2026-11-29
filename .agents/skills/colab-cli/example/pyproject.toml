@@ -1,0 +1,7 @@
+[project]
+name = "colab-example"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "humanize>=4.9.0",
+]
