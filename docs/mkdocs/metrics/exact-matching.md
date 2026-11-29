@@ -27,17 +27,17 @@ Dataset accuracy is then `exact_match = exact_match_count / scored_count` (or `N
 ### Exact-Match Bug Fixes vs. `taoyds/spider/evaluation.py`
 
 1. **Python 3 crash (`TypeError`) on `>= 2` `FROM` subqueries (`evaluation.py:387-388`):**
-   * *Upstream bug:* `eval_exact_match` executed `sorted(label['from']['table_units'])`. When a query joins two or more derived subqueries, `table_units` contains `('sql', dict)` tuples; Python 3 raises `TypeError: '<' not supported between instances of 'dict' and 'dict'`.
-   * *Our fix ([`score_pair`](https://github.com/felipepenha/group-by-vibes/blob/main/src/group_by_vibes/matching.py#L1918-L1925)):* Normalizes derived tables deterministically via `canonical_signature` (`__subq_0__`, ...) and compares `from_subqueries` using order-insensitive recursive multiset matching (`_multiset_match_count`), never invoking `<` over Python dicts.
+    * *Upstream bug:* `eval_exact_match` executed `sorted(label['from']['table_units'])`. When a query joins two or more derived subqueries, `table_units` contains `('sql', dict)` tuples; Python 3 raises `TypeError: '<' not supported between instances of 'dict' and 'dict'`.
+    * *Our fix ([`score_pair`](https://github.com/felipepenha/group-by-vibes/blob/main/src/group_by_vibes/matching.py#L1918-L1925)):* Normalizes derived tables deterministically via `canonical_signature` (`__subq_0__`, ...) and compares `from_subqueries` using order-insensitive recursive multiset matching (`_multiset_match_count`), never invoking `<` over Python dicts.
 2. **Skipped `FROM` verification when gold has empty `table_units` (`evaluation.py:386`):**
-   * *Upstream bug:* `if len(label['from']['table_units']) > 0:` bypassed checking `pred['from']['table_units']` whenever the reference query had no `FROM` clause (e.g., `SELECT 1`), allowing `SELECT 1 FROM users` to score `1`.
-   * *Our fix:* Always checks `Counter(pred.from_tables) == Counter(ref.from_tables)` and `from_subqueries` equality unconditionally.
+    * *Upstream bug:* `if len(label['from']['table_units']) > 0:` bypassed checking `pred['from']['table_units']` whenever the reference query had no `FROM` clause (e.g., `SELECT 1`), allowing `SELECT 1 FROM users` to score `1`.
+    * *Our fix:* Always checks `Counter(pred.from_tables) == Counter(ref.from_tables)` and `from_subqueries` equality unconditionally.
 3. **Hardness aggregate inflation (`evaluation.py:333, 338`):**
-   * *Upstream bug:* `count_others` miscounted `NOT` flags in `WHERE` and `'and'`/`'or'` strings in `HAVING` as aggregate functions, shifting queries into `medium`/`hard`/`extra` incorrectly.
-   * *Our fix:* Counts genuine current-level `exp.AggFunc` AST nodes before computing Spider's 4-level hardness bucket, keeping `by_hardness` breakdowns accurate.
+    * *Upstream bug:* `count_others` miscounted `NOT` flags in `WHERE` and `'and'`/`'or'` strings in `HAVING` as aggregate functions, shifting queries into `medium`/`hard`/`extra` incorrectly.
+    * *Our fix:* Counts genuine current-level `exp.AggFunc` AST nodes before computing Spider's 4-level hardness bucket, keeping `by_hardness` breakdowns accurate.
 4. **In-place mutation corrupting repeated reference checks (`evaluation.py:123`):**
-   * *Upstream bug:* `eval_sel` deleted elements in place from `label['select'][1]`.
-   * *Our fix:* Immutable `NormalizedQuery` decompositions allow safe reuse across nested subqueries, CTEs, `IUEN` branches, and multi-reference groups.
+    * *Upstream bug:* `eval_sel` deleted elements in place from `label['select'][1]`.
+    * *Our fix:* Immutable `NormalizedQuery` decompositions allow safe reuse across nested subqueries, CTEs, `IUEN` branches, and multi-reference groups.
 
 ### Architectural & Generalization Choices
 

@@ -13,25 +13,25 @@
 
 ### 1. Per-Example Exact-Set Rule (`0` or `1`)
 
-For each SQL component \(c\), both the predicted query and golden reference are decomposed into **order-independent multisets** (or ordered tuples for `order`) of canonicalized sub-components. On example \(i\), component \(c\) scores **binary `1` or `0`**—there is no partial credit *within* a single clause:
+For each SQL component \(c\), both the predicted query and golden reference are decomposed into **order-independent multisets** (or ordered tuples for `order`) of canonicalized sub-components with sizes \(n^{\text{pred}}_{i,c}\) (`pred_total`), \(n^{\text{label}}_{i,c}\) (`label_total`), and matched element count \(n^{\text{overlap}}_{i,c}\) (`overlap`). On example \(i\), component \(c\) scores **binary `1` or `0`**—there is no partial credit *within* a single clause:
 
 $$
 m_{i,c} =
 \begin{cases}
-1 & \text{if } \text{pred\_total}_{i,c} = \text{label\_total}_{i,c} \;\text{and}\; \text{overlap}_{i,c} = \text{pred\_total}_{i,c} \\
+1 & \text{if } n^{\text{pred}}_{i,c} = n^{\text{label}}_{i,c} = n^{\text{overlap}}_{i,c} \\
 0 & \text{otherwise}
 \end{cases}
 $$
 
-Per example, if \(m_{i,c} = 1\) (including empty-vs-empty \(\text{pred\_total}_{i,c} = \text{label\_total}_{i,c} = 0\)), the per-example `ComponentScore` sets `precision = recall = f1 = 1`; otherwise `precision = recall = f1 = 0`.
+Per example, if \(m_{i,c} = 1\) (including empty-vs-empty \(n^{\text{pred}}_{i,c} = n^{\text{label}}_{i,c} = 0\)), the per-example `ComponentScore` sets `precision = recall = f1 = 1`; otherwise `precision = recall = f1 = 0`.
 
 ### 2. Corpus Precision, Recall, and F1
 
 Across the dataset (and inside each hardness bucket), rows only enter a denominator when that side actually contains component \(c\):
 
 $$
-P_c = \frac{\sum_{i:\,\text{pred\_total}_{i,c} > 0} m_{i,c}}{\left|\{i : \text{pred\_total}_{i,c} > 0\}\right|}, \qquad
-R_c = \frac{\sum_{i:\,\text{label\_total}_{i,c} > 0} m_{i,c}}{\left|\{i : \text{label\_total}_{i,c} > 0\}\right|}, \qquad
+P_c = \frac{\sum_{i:\,n^{\text{pred}}_{i,c} > 0} m_{i,c}}{\left|\{i : n^{\text{pred}}_{i,c} > 0\}\right|}, \qquad
+R_c = \frac{\sum_{i:\,n^{\text{label}}_{i,c} > 0} m_{i,c}}{\left|\{i : n^{\text{label}}_{i,c} > 0\}\right|}, \qquad
 F_{1,c} = \frac{2 P_c R_c}{P_c + R_c}
 $$
 
@@ -96,20 +96,20 @@ Instead of cloning `taoyds/spider/process_sql.py` (which uses `nltk.word_tokeniz
 ### Bug Fixes vs. `taoyds/spider/evaluation.py`
 
 1. **Zero-match corpus `f1 = 1` bug (`evaluation.py:604-605`):**
-   * *Upstream bug:* When `acc == 0 and rec == 0`, Spider unconditionally sets `scores[level]['partial'][type_]['f1'] = 1`—even when `acc_count > 0` or `rec_count > 0` (meaning predictions or references *had* the component and matched **zero** times!). On `bird_mini_dev`, this bug would report `IUEN = 1.000` and `cte = 1.000` despite `0` matches!
-   * *Our fix ([`finalize_component_bucket`](https://github.com/felipepenha/group-by-vibes/blob/main/src/group_by_vibes/matching.py#L1987-L2011)):* Returns `None` (`precision`, `recall`, `f1`) **only** when `pred_count == 0 and label_count == 0`; returns `0.0` whenever either count `> 0` and `precision + recall == 0.0`.
+    * *Upstream bug:* When `acc == 0 and rec == 0`, Spider unconditionally sets `scores[level]['partial'][type_]['f1'] = 1`—even when `acc_count > 0` or `rec_count > 0` (meaning predictions or references *had* the component and matched **zero** times!). On `bird_mini_dev`, this bug would report `IUEN = 1.000` and `cte = 1.000` despite `0` matches!
+    * *Our fix ([`finalize_component_bucket`](https://github.com/felipepenha/group-by-vibes/blob/main/src/group_by_vibes/matching.py#L1987-L2011)):* Returns `None` (`precision`, `recall`, `f1`) **only** when `pred_count == 0 and label_count == 0`; returns `0.0` whenever either count `> 0` and `precision + recall == 0.0`.
 2. **Swapped denominators & empty-set `(1, 1, 1)` inflation in `eval_and_or` (`evaluation.py:195-203, 419`):**
-   * *Upstream bug:* On mismatch, `eval_and_or` returned `(len(pred_ao), len(label_ao), 0)`, but `eval_partial_match` unpacked `label_total, pred_total, cnt = eval_and_or(...)`—incrementing Precision's denominator using gold counts and Recall's using prediction counts. It also returned `(1, 1, 1)` when `pred_ao == label_ao == set()`, inflating `and/or` F1 with every query lacking boolean connectors.
-   * *Our fix ([`score_pair`](https://github.com/felipepenha/group-by-vibes/blob/main/src/group_by_vibes/matching.py#L1870-L1877)):* Assigns `ao_label_total = len(ref.where_and_or)` and `ao_pred_total = len(pred.where_and_or)` in the right slots, and returns `(pred_total=0, label_total=0, f1=1)` when both sets are empty so corpus `and/or` F1 measures actual `AND`/`OR` queries cleanly without breaking `ExactMatching`.
+    * *Upstream bug:* On mismatch, `eval_and_or` returned `(len(pred_ao), len(label_ao), 0)`, but `eval_partial_match` unpacked `label_total, pred_total, cnt = eval_and_or(...)`—incrementing Precision's denominator using gold counts and Recall's using prediction counts. It also returned `(1, 1, 1)` when `pred_ao == label_ao == set()`, inflating `and/or` F1 with every query lacking boolean connectors.
+    * *Our fix ([`score_pair`](https://github.com/felipepenha/group-by-vibes/blob/main/src/group_by_vibes/matching.py#L1870-L1877)):* Assigns `ao_label_total = len(ref.where_and_or)` and `ao_pred_total = len(pred.where_and_or)` in the right slots, and returns `(pred_total=0, label_total=0, f1=1)` when both sets are empty so corpus `and/or` F1 measures actual `AND`/`OR` queries cleanly without breaking `ExactMatching`.
 3. **In-place mutation of parsed gold dicts (`evaluation.py:123`):**
-   * *Upstream bug:* `eval_sel` mutates `label['select'][1]` via `.remove(unit)`, corrupting gold dicts reused across multi-reference or repeated calls.
-   * *Our fix:* All decomposed `NormalizedQuery` fields are immutable tuples/frozensets and overlap uses `collections.Counter` intersections.
+    * *Upstream bug:* `eval_sel` mutates `label['select'][1]` via `.remove(unit)`, corrupting gold dicts reused across multi-reference or repeated calls.
+    * *Our fix:* All decomposed `NormalizedQuery` fields are immutable tuples/frozensets and overlap uses `collections.Counter` intersections.
 4. **Hardness aggregate over-counting (`evaluation.py:333, 338`):**
-   * *Upstream bug:* `count_others` ran `count_agg(unit[0] != 0)` on `where[::2]` (where index `0` is a boolean `not_op` flag!) and on unsliced `having` (containing `'and'`/`'or'` strings, where `'and'[0] != 0` is truthy), misclassifying queries with `NOT` or compound `HAVING` into higher hardness buckets.
-   * *Our fix ([`_count_current_level_aggs`](https://github.com/felipepenha/group-by-vibes/blob/main/src/group_by_vibes/matching.py#L1085-L1101)):* Counts actual `exp.AggFunc` AST nodes at the current query level across `SELECT`, `WHERE`, `GROUP BY`, `ORDER BY`, and `HAVING`.
+    * *Upstream bug:* `count_others` ran `count_agg(unit[0] != 0)` on `where[::2]` (where index `0` is a boolean `not_op` flag!) and on unsliced `having` (containing `'and'`/`'or'` strings, where `'and'[0] != 0` is truthy), misclassifying queries with `NOT` or compound `HAVING` into higher hardness buckets.
+    * *Our fix ([`_count_current_level_aggs`](https://github.com/felipepenha/group-by-vibes/blob/main/src/group_by_vibes/matching.py#L1085-L1101)):* Counts actual `exp.AggFunc` AST nodes at the current query level across `SELECT`, `WHERE`, `GROUP BY`, `ORDER BY`, and `HAVING`.
 5. **Silent clause omissions in `eval_having` / `eval_order` (`evaluation.py:166-192`):**
-   * *Upstream gaps:* Upstream `eval_having` ignored `HAVING` on queries without `GROUP BY` and compared `groupBy` and `having` as order-sensitive Python lists; `eval_order` ignored `LIMIT` on queries without `ORDER BY`.
-   * *Our adaptations:* `group` triggers on `(group_by_full or having_preds)` and compares `Counter` multisets for `GROUP BY` and `HAVING` (+ `having_and_or`); `order` triggers on `(order_by or has_limit)` (handling `LIMIT`-only and `FETCH FIRST` queries cleanly).
+    * *Upstream gaps:* Upstream `eval_having` ignored `HAVING` on queries without `GROUP BY` and compared `groupBy` and `having` as order-sensitive Python lists; `eval_order` ignored `LIMIT` on queries without `ORDER BY`.
+    * *Our adaptations:* `group` triggers on `(group_by_full or having_preds)` and compares `Counter` multisets for `GROUP BY` and `HAVING` (+ `having_and_or`); `order` triggers on `(order_by or has_limit)` (handling `LIMIT`-only and `FETCH FIRST` queries cleanly).
 
 ### Intentional Generalizations & Configuration Choices
 

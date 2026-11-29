@@ -89,19 +89,19 @@ After all alias/schema/`kmap` lookups finish, `_fold_ident_inplace` folds **all 
 1. **Strip `SELECT` output aliases:** `SELECT expr AS alias` -> `expr` (now safe because Pass 3 already protected `GROUP BY`/`HAVING`/`ORDER BY` alias references).
 2. **`ignore_distinct=True` (default):** Clears `SELECT DISTINCT` / `DISTINCT ON` and unwraps `DISTINCT` inside aggregate functions (`COUNT(DISTINCT id)` -> `COUNT(id)`). Set `ignore_distinct=False` to enforce exact `DISTINCT` parity.
 3. **`ignore_values=True` (default):**
-   * Rewrites `COUNT(1)` -> `COUNT(*)` first (before masking `1`!).
-   * Replaces non-exempt `exp.Neg(Literal)` and `Literal` / `Boolean` / `Null` nodes with `exp.Var(this="__val__")`.
-   * **Explicit AST Exemptions (`_is_exempt_from_value_mask`):** Never masks literals inside `exp.DataTypeParam`/`exp.DataType` (`CAST(x AS VARCHAR(10))`), `exp.Limit`/`exp.Fetch`/`exp.Offset` (controlled separately by `include_limit_value`), `exp.WindowSpec` frame bounds (`ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`), or positional integer ordinals directly in `GROUP BY 1` / `ORDER BY 1`.
+    * Rewrites `COUNT(1)` -> `COUNT(*)` first (before masking `1`!).
+    * Replaces non-exempt `exp.Neg(Literal)` and `Literal` / `Boolean` / `Null` nodes with `exp.Var(this="__val__")`.
+    * **Explicit AST Exemptions (`_is_exempt_from_value_mask`):** Never masks literals inside `exp.DataTypeParam`/`exp.DataType` (`CAST(x AS VARCHAR(10))`), `exp.Limit`/`exp.Fetch`/`exp.Offset` (controlled separately by `include_limit_value`), `exp.WindowSpec` frame bounds (`ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`), or positional integer ordinals directly in `GROUP BY 1` / `ORDER BY 1`.
 
 ### Pass 5: Recursive Subquery Hashing & Non-Literal-LHS Canonicalization
 
 1. **Nested subquery placeholders (`_replace_nested_subqueries_in_subtree`):** Any nested `exp.Select`, `exp.SetOperation`, or `exp.Subquery` inside `WHERE`, `HAVING`, `SELECT`, or `JOIN ON` (preserving outer correlated scopes `outer_aliases`/`outer_qual`/`outer_physical`) is recursively decomposed into a `NormalizedQuery` and replaced with `exp.Var(this=f"__subq_{sub_nq.canonical_signature}__")`. Because `canonical_signature` is a 32-char SHA-256 hash of order-normalized sub-components, reordered clauses *inside* nested subqueries still match identically.
 2. **Non-literal-LHS predicate canonicalization (`_canonicalize_predicates_subtree`):**
-   * Note that both `!=` and `<>` parse to `exp.NEQ` in `sqlglot`.
-   * `_is_rhs_value_like` classifies `Literal`, `Boolean`, `Null`, `Placeholder`, `Neg(Literal)`, `__val__`, and `__subq_*__` (important because `__subq_` starts with `_`, ASCII 95 < `'a'`, so subquery RHS stays on `expression` matching `WHERE col = (SELECT ...)`).
-   * For `EQ`/`NEQ`: always places the non-value expression on `this` (LHS) and value-like operand on `expression` (RHS)—so `'S' = s.rtype` becomes `s.rtype = 'S'` (or `s.rtype = __val__`). Equal-class operands sort lexicographically by rendered SQL (`a = b` vs `b = a`).
-   * For ordered comparisons (`<`, `<=`, `>`, `>=`): flips operator and operands when LHS is value-like and RHS is not (`10 < age` -> `age > 10`).
-   * Sorts literal lists inside `IN (...)` when no subquery is attached, and flattens/sorts associative `AND`/`OR` chains while keeping precedence parentheses on mixed operators (`(a OR b) AND c`).
+    * Note that both `!=` and `<>` parse to `exp.NEQ` in `sqlglot`.
+    * `_is_rhs_value_like` classifies `Literal`, `Boolean`, `Null`, `Placeholder`, `Neg(Literal)`, `__val__`, and `__subq_*__` (important because `__subq_` starts with `_`, ASCII 95 < `'a'`, so subquery RHS stays on `expression` matching `WHERE col = (SELECT ...)`).
+    * For `EQ`/`NEQ`: always places the non-value expression on `this` (LHS) and value-like operand on `expression` (RHS)—so `'S' = s.rtype` becomes `s.rtype = 'S'` (or `s.rtype = __val__`). Equal-class operands sort lexicographically by rendered SQL (`a = b` vs `b = a`).
+    * For ordered comparisons (`<`, `<=`, `>`, `>=`): flips operator and operands when LHS is value-like and RHS is not (`10 < age` -> `age > 10`).
+    * Sorts literal lists inside `IN (...)` when no subquery is attached, and flattens/sorts associative `AND`/`OR` chains while keeping precedence parentheses on mixed operators (`(a OR b) AND c`).
 
 ### Pass 6: Extraction, `canonical_signature`, and Hardness
 
