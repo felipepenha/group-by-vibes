@@ -13,7 +13,7 @@ import random
 import sys
 import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +34,7 @@ from group_by_vibes.dialects import primary_identifier_delimiter
 
 DATASET_REPO = "birdsql/bird_mini_dev"
 DEFAULT_MODEL = "Qwen/Qwen2.5-Coder-3B-Instruct"
+DEFAULT_VLLM_CHUNK_SIZE = 64
 MODEL_PRESETS: dict[str, str] = {
     "qwen-3b": "Qwen/Qwen2.5-Coder-3B-Instruct",
     "xiyansql-3b": "XGenerationLab/XiYanSQL-QwenCoder-3B-2504",
@@ -228,16 +229,380 @@ def _resolve_model(model: str) -> str:
     return MODEL_PRESETS.get(model, model)
 
 
-def run_generate(args: argparse.Namespace) -> int:
-    """Download `bird_mini_dev`, optionally sample, run inference, and flush JSONL."""
+def _build_chat_prompt(tokenizer: Any, prompt_text: str) -> str:
+    """Apply chat template when available, otherwise return the raw prompt."""
+    if getattr(tokenizer, "chat_template", None):
+        return str(
+            tokenizer.apply_chat_template(
+                [{"role": "user", "content": prompt_text}],
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+        )
+    return prompt_text
+
+
+def _eos_token_ids(obj: Any) -> set[int]:
+    """Normalize `eos_token_id` on a tokenizer or generation config into integer IDs."""
+    raw = getattr(obj, "eos_token_id", None)
+    if raw is None or isinstance(raw, bool):
+        return set()
+    if isinstance(raw, int):
+        return {raw}
+    return {int(tok) for tok in raw}
+
+
+def _resolve_pad_token_id(tokenizer: Any) -> int | None:
+    """Return a single integer pad token ID, falling back to the first EOS token ID."""
+    pad = getattr(tokenizer, "pad_token_id", None)
+    if pad is not None and not isinstance(pad, bool):
+        return int(pad)
+    eos = getattr(tokenizer, "eos_token_id", None)
+    if eos is None or isinstance(eos, bool):
+        return None
+    if isinstance(eos, int):
+        return eos
+    for tok in eos:
+        return int(tok)
+    return None
+
+
+def _trim_and_check_truncated(
+    gen_ids: Sequence[int],
+    *,
+    max_new_tokens: int,
+    eos_ids: set[int],
+    pad_token_id: int | None,
+) -> tuple[list[int], bool]:
+    """Trim generated token IDs at the first EOS or trailing pads and report truncation."""
+    ids = [int(tok) for tok in gen_ids]
+    if eos_ids:
+        for idx, tok in enumerate(ids):
+            if tok in eos_ids:
+                return ids[:idx], False
+    if pad_token_id is not None:
+        while ids and ids[-1] == pad_token_id:
+            ids.pop()
+    return ids, len(ids) >= max_new_tokens
+
+
+def _chunked(items: Sequence[Any], size: int) -> list[list[Any]]:
+    """Split a sequence into contiguous chunks of length `size`."""
+    if size < 1:
+        raise ValueError(f"`batch_size` must be >= 1, got {size}.")
+    return [list(items[i : i + size]) for i in range(0, len(items), size)]
+
+
+def _prepare_resume_state(
+    path: Path,
+    *,
+    expected_model: str,
+    expected_dialect: str,
+) -> set[int]:
+    """Read completed question IDs from JSONL, validating metadata and repairing a partial tail."""
+    if not path.is_file():
+        return set()
+
+    raw_lines = path.read_bytes().splitlines(keepends=True)
+    completed: set[int] = set()
+    pos = 0
+    last_valid_end = 0
+    needs_truncate = False
+
+    for idx, raw_line in enumerate(raw_lines):
+        line_end = pos + len(raw_line)
+        stripped = raw_line.strip()
+        if not stripped:
+            pos = line_end
+            continue
+        try:
+            obj = json.loads(stripped.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            if any(later.strip() for later in raw_lines[idx + 1 :]):
+                raise ValueError(f"Corrupt JSONL line {idx + 1} in {path}: {exc}") from exc
+            print(
+                f"Warning: discarding incomplete trailing JSONL line {idx + 1} in {path}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            needs_truncate = True
+            break
+
+        if not isinstance(obj, dict):
+            raise ValueError(f"Expected JSON object on line {idx + 1} in {path}.")
+        row_model = obj.get("model")
+        if row_model is not None and str(row_model) != expected_model:
+            raise ValueError(
+                f"Cannot resume {path}: existing model {row_model!r} != {expected_model!r}."
+            )
+        row_dialect = obj.get("dialect")
+        if row_dialect is not None and normalize_dialect(str(row_dialect)) != expected_dialect:
+            raise ValueError(
+                f"Cannot resume {path}: existing dialect {row_dialect!r} != {expected_dialect!r}."
+            )
+        if "question_id" in obj:
+            completed.add(int(obj["question_id"]))
+        last_valid_end = line_end
+        pos = line_end
+
+    if needs_truncate:
+        with path.open("r+b") as fh:
+            fh.truncate(last_valid_end)
+
+    if path.stat().st_size > 0:
+        with path.open("rb") as fh:
+            fh.seek(-1, 2)
+            if fh.read(1) != b"\n":
+                with path.open("ab") as afh:
+                    afh.write(b"\n")
+
+    return completed
+
+
+def _build_record(
+    *,
+    row: dict[str, Any],
+    dialect: str,
+    schema: dict[str, list[str]],
+    foreign_keys: list[list[str]],
+    raw_completion: str,
+    truncated: bool,
+    seed: int,
+    model_id: str,
+    sqlglot_ver: str,
+) -> dict[str, Any]:
+    """Build a single benchmark JSONL output record."""
+    return {
+        "question_id": row["question_id"],
+        "db_id": str(row["db_id"]),
+        "difficulty": row.get("difficulty"),
+        "dialect": dialect,
+        "question": str(row["question"]),
+        "evidence": str(row.get("evidence") or ""),
+        "schema": schema,
+        "foreign_keys": foreign_keys,
+        "gold_sql": row["SQL"],
+        "raw_completion": raw_completion,
+        "truncated": truncated,
+        "seed": seed,
+        "model": model_id,
+        "extractor": "extract_fenced_or_last_sql",
+        "group_by_vibes_version": gbv_version,
+        "sqlglot_version": sqlglot_ver,
+    }
+
+
+def _load_hf_model(
+    auto_model_cls: Any,
+    model_id: str,
+    *,
+    dtype_val: Any,
+    device_map: str | None = None,
+) -> Any:
+    """Load a causal LM using `dtype=`, falling back to `torch_dtype=` for older `transformers`."""
+    kwargs: dict[str, Any] = {}
+    if device_map is not None:
+        kwargs["device_map"] = device_map
+    try:
+        return auto_model_cls.from_pretrained(model_id, dtype=dtype_val, **kwargs)
+    except TypeError:
+        return auto_model_cls.from_pretrained(model_id, torch_dtype=dtype_val, **kwargs)
+
+
+BatchResults = list[tuple[dict[str, Any], str, bool]]
+
+
+def _create_hf_batch_iterator(
+    *,
+    pending: Sequence[dict[str, Any]],
+    raw_prompts: Sequence[str],
+    model_id: str,
+    max_new_tokens: int,
+    batch_size: int,
+    dtype_name: str,
+) -> Iterator[tuple[BatchResults, float]]:
+    """Initialize Hugging Face model/tokenizer and yield `(batch_results, elapsed)` per batch."""
     try:
         import torch
-        from huggingface_hub import hf_hub_download
         from transformers import AutoModelForCausalLM, AutoTokenizer
     except ImportError as exc:
         raise RuntimeError(
             "`generate` requires the `examples` extras: `uv sync --extra examples`."
         ) from exc
+
+    dtype_map: dict[str, Any] = {
+        "bfloat16": torch.bfloat16,
+        "float16": torch.float16,
+        "auto": "auto",
+    }
+    dtype_val = dtype_map[dtype_name]
+
+    tokenizer = AutoTokenizer.from_pretrained(model_id)
+    pad_token_id = _resolve_pad_token_id(tokenizer)
+    if batch_size > 1:
+        if pad_token_id is None:
+            raise ValueError(
+                f"Model {model_id!r} has neither pad_token_id nor eos_token_id; "
+                "cannot pad for `--batch-size > 1`."
+            )
+        tokenizer.padding_side = "left"
+        if getattr(tokenizer, "pad_token_id", None) is None:
+            tokenizer.pad_token_id = pad_token_id
+
+    if torch.cuda.is_available():
+        model = _load_hf_model(
+            AutoModelForCausalLM,
+            model_id,
+            dtype_val=dtype_val,
+            device_map="auto",
+        )
+    else:
+        device = "mps" if torch.backends.mps.is_available() else "cpu"
+        model = _load_hf_model(
+            AutoModelForCausalLM,
+            model_id,
+            dtype_val=dtype_val,
+        ).to(device)
+    model.eval()
+
+    eos_ids = _eos_token_ids(tokenizer) | _eos_token_ids(getattr(model, "generation_config", None))
+    add_special_tokens = not bool(getattr(tokenizer, "chat_template", None))
+    chunks = _chunked(list(zip(pending, raw_prompts, strict=True)), batch_size)
+
+    def _iterate() -> Iterator[tuple[BatchResults, float]]:
+        for batch in chunks:
+            t0 = time.monotonic()
+            chat_prompts = [_build_chat_prompt(tokenizer, prompt_text) for _, prompt_text in batch]
+            inputs = tokenizer(
+                chat_prompts,
+                return_tensors="pt",
+                padding=len(batch) > 1,
+                add_special_tokens=add_special_tokens,
+            ).to(model.device)
+            prompt_len = int(inputs["input_ids"].shape[1])
+
+            with torch.inference_mode():
+                generated = model.generate(
+                    **inputs,
+                    max_new_tokens=max_new_tokens,
+                    do_sample=False,
+                    temperature=None,
+                    top_p=None,
+                    top_k=None,
+                    pad_token_id=pad_token_id,
+                )
+
+            elapsed = time.monotonic() - t0
+            results: BatchResults = []
+            for row_idx, (row, _) in enumerate(batch):
+                raw_seq = generated[row_idx][prompt_len:]
+                seq_ids = raw_seq.tolist() if hasattr(raw_seq, "tolist") else list(raw_seq)
+                trimmed_ids, truncated = _trim_and_check_truncated(
+                    seq_ids,
+                    max_new_tokens=max_new_tokens,
+                    eos_ids=eos_ids,
+                    pad_token_id=pad_token_id,
+                )
+                raw_completion = tokenizer.decode(trimmed_ids, skip_special_tokens=True)
+                results.append((row, raw_completion, truncated))
+            yield results, elapsed
+
+    return _iterate()
+
+
+def _create_vllm_batch_iterator(
+    *,
+    pending: Sequence[dict[str, Any]],
+    raw_prompts: Sequence[str],
+    model_id: str,
+    max_new_tokens: int,
+    chunk_size: int,
+    dtype_name: str,
+    max_model_len: int | None,
+    prefix_caching: bool | None,
+    seed: int,
+) -> Iterator[tuple[BatchResults, float]]:
+    """Initialize vLLM engine and yield `(chunk_results, elapsed)` per checkpointed chunk."""
+    try:
+        from vllm import LLM, SamplingParams
+    except ImportError as exc:
+        raise RuntimeError(
+            "`--backend vllm` requires `vllm` (e.g. `pip install vllm` for GPU "
+            "or `pip install vllm-tpu` for TPU)."
+        ) from exc
+
+    llm_kwargs: dict[str, Any] = {
+        "model": model_id,
+        "dtype": dtype_name,
+    }
+    if max_model_len is not None:
+        llm_kwargs["max_model_len"] = max_model_len
+    if prefix_caching is not None:
+        llm_kwargs["enable_prefix_caching"] = prefix_caching
+
+    llm = LLM(**llm_kwargs)
+    tokenizer = llm.get_tokenizer()
+    add_special_tokens = not bool(getattr(tokenizer, "chat_template", None))
+
+    prepared_items: list[tuple[dict[str, Any], list[int], int]] = []
+    for row, prompt_text in zip(pending, raw_prompts, strict=True):
+        chat_prompt = _build_chat_prompt(tokenizer, prompt_text)
+        raw_ids = tokenizer.encode(chat_prompt, add_special_tokens=add_special_tokens)
+        token_ids = [int(tok) for tok in raw_ids]
+        effective_max_tokens = max_new_tokens
+        if max_model_len is not None:
+            remaining = max_model_len - len(token_ids)
+            if remaining < 1:
+                raise ValueError(
+                    f"Prompt for question_id={row['question_id']} has {len(token_ids)} tokens, "
+                    f"exceeding `--max-model-len {max_model_len}`."
+                )
+            effective_max_tokens = min(max_new_tokens, remaining)
+        prepared_items.append((row, token_ids, effective_max_tokens))
+
+    chunks = _chunked(prepared_items, chunk_size)
+
+    def _iterate() -> Iterator[tuple[BatchResults, float]]:
+        for chunk in chunks:
+            t0 = time.monotonic()
+            token_prompts = [{"prompt_token_ids": token_ids} for _, token_ids, _ in chunk]
+            sampling_params = [
+                SamplingParams(
+                    temperature=0.0,
+                    max_tokens=eff_max,
+                    seed=seed,
+                    skip_special_tokens=True,
+                )
+                for _, _, eff_max in chunk
+            ]
+            outputs = llm.generate(token_prompts, sampling_params)
+            elapsed = time.monotonic() - t0
+            results: BatchResults = []
+            for (row, _, _), out in zip(chunk, outputs, strict=True):
+                if not getattr(out, "outputs", None):
+                    raise RuntimeError(
+                        f"vLLM returned no completions for question_id={row['question_id']}."
+                    )
+                first = out.outputs[0]
+                results.append((row, str(first.text), first.finish_reason == "length"))
+            yield results, elapsed
+
+    return _iterate()
+
+
+def run_generate(args: argparse.Namespace) -> int:
+    """Download `bird_mini_dev`, optionally sample, run inference, and flush JSONL."""
+    if args.max_new_tokens < 1:
+        raise ValueError(f"`--max-new-tokens` must be >= 1, got {args.max_new_tokens}.")
+    if args.batch_size is not None and args.batch_size < 1:
+        raise ValueError(f"`--batch-size` must be >= 1, got {args.batch_size}.")
+    if args.max_model_len is not None and args.max_model_len < 1:
+        raise ValueError(f"`--max-model-len` must be >= 1, got {args.max_model_len}.")
+    if args.backend == "hf":
+        if args.max_model_len is not None:
+            raise ValueError("`--max-model-len` is only supported with `--backend vllm`.")
+        if args.prefix_caching is not None:
+            raise ValueError("`--prefix-caching` is only supported with `--backend vllm`.")
 
     dialect = normalize_dialect(args.dialect)
     if dialect not in DIALECT_FILES:
@@ -245,6 +610,13 @@ def run_generate(args: argparse.Namespace) -> int:
             f"Unsupported BIRD dialect {args.dialect!r}; choose sqlite/postgres/mysql."
         )
     engine_label, data_file, schema_file = DIALECT_FILES[dialect]
+
+    try:
+        from huggingface_hub import hf_hub_download
+    except ImportError as exc:
+        raise RuntimeError(
+            "`generate` requires the `examples` extras: `uv sync --extra examples`."
+        ) from exc
 
     data_path = Path(hf_hub_download(repo_id=DATASET_REPO, filename=data_file, repo_type="dataset"))
     schema_path = Path(
@@ -255,104 +627,125 @@ def run_generate(args: argparse.Namespace) -> int:
     )
 
     questions = _load_jsonl(data_path)
-    raw_ddl_by_db: dict[str, str] = json.loads(schema_path.read_text(encoding="utf-8"))
-    parsed_schemas_by_db = {
-        db_id: _ddl_to_schema_dict(ddl, dialect=dialect) for db_id, ddl in raw_ddl_by_db.items()
-    }
-    parsed_fks_by_db = {
-        db_id: _ddl_to_foreign_keys(ddl, dialect=dialect) for db_id, ddl in raw_ddl_by_db.items()
-    }
-    prompt_template = prompt_path.read_text(encoding="utf-8")
     if args.sample_size is None:
         sampled = sorted(questions, key=lambda item: int(item["question_id"]))
     else:
         sampled = _stratified_sample(questions, sample_size=args.sample_size, seed=args.seed)
 
     model_id = _resolve_model(args.model)
-    tokenizer = AutoTokenizer.from_pretrained(model_id)
-    if torch.cuda.is_available():
-        model = AutoModelForCausalLM.from_pretrained(
-            model_id,
-            torch_dtype=torch.bfloat16,
-            device_map="auto",
-        )
-    else:
-        device = "mps" if torch.backends.mps.is_available() else "cpu"
-        model = AutoModelForCausalLM.from_pretrained(
-            model_id,
-            torch_dtype=torch.bfloat16,
-        ).to(device)
-    model.eval()
-    sqlglot_ver = importlib.metadata.version("sqlglot")
-
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8", buffering=1) as out_fh:
-        for idx, row in enumerate(sampled, 1):
-            t0 = time.monotonic()
-            db_id = str(row["db_id"])
-            ddl = raw_ddl_by_db[db_id]
-            schema = parsed_schemas_by_db[db_id]
-            foreign_keys = parsed_fks_by_db[db_id]
-            question = str(row["question"])
-            evidence = str(row.get("evidence") or "")
+    completed_ids = (
+        _prepare_resume_state(
+            output_path,
+            expected_model=model_id,
+            expected_dialect=dialect,
+        )
+        if args.resume
+        else set()
+    )
+    pending = [row for row in sampled if int(row["question_id"]) not in completed_ids]
+    completed_offset = len(sampled) - len(pending)
 
-            prompt_text = _format_prompt(
-                prompt_template,
-                engine=engine_label,
-                ddl=ddl,
-                question=question,
-                evidence=evidence,
-            )
-            if getattr(tokenizer, "chat_template", None):
-                chat_prompt = tokenizer.apply_chat_template(
-                    [{"role": "user", "content": prompt_text}],
-                    tokenize=False,
-                    add_generation_prompt=True,
+    if not pending:
+        print(
+            f"All {len(sampled)} rows already present in {output_path}; nothing to generate.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 0
+
+    raw_ddl_by_db: dict[str, str] = json.loads(schema_path.read_text(encoding="utf-8"))
+    pending_dbs = {str(row["db_id"]) for row in pending}
+    parsed_schemas_by_db = {
+        db_id: _ddl_to_schema_dict(raw_ddl_by_db[db_id], dialect=dialect) for db_id in pending_dbs
+    }
+    parsed_fks_by_db = {
+        db_id: _ddl_to_foreign_keys(raw_ddl_by_db[db_id], dialect=dialect) for db_id in pending_dbs
+    }
+    prompt_template = prompt_path.read_text(encoding="utf-8")
+
+    effective_batch_size = (
+        args.batch_size
+        if args.batch_size is not None
+        else (DEFAULT_VLLM_CHUNK_SIZE if args.backend == "vllm" else 1)
+    )
+    if args.backend == "vllm" or effective_batch_size > 1:
+        pending = sorted(pending, key=lambda item: (str(item["db_id"]), int(item["question_id"])))
+
+    raw_prompts = [
+        _format_prompt(
+            prompt_template,
+            engine=engine_label,
+            ddl=raw_ddl_by_db[str(row["db_id"])],
+            question=str(row["question"]),
+            evidence=str(row.get("evidence") or ""),
+        )
+        for row in pending
+    ]
+
+    if args.backend == "vllm":
+        batch_iter = _create_vllm_batch_iterator(
+            pending=pending,
+            raw_prompts=raw_prompts,
+            model_id=model_id,
+            max_new_tokens=args.max_new_tokens,
+            chunk_size=effective_batch_size,
+            dtype_name=args.dtype,
+            max_model_len=args.max_model_len,
+            prefix_caching=args.prefix_caching,
+            seed=args.seed,
+        )
+    else:
+        batch_iter = _create_hf_batch_iterator(
+            pending=pending,
+            raw_prompts=raw_prompts,
+            model_id=model_id,
+            max_new_tokens=args.max_new_tokens,
+            batch_size=effective_batch_size,
+            dtype_name=args.dtype,
+        )
+
+    sqlglot_ver = importlib.metadata.version("sqlglot")
+    open_mode = "a" if args.resume and output_path.is_file() else "w"
+    done_count = completed_offset
+    total_count = len(sampled)
+
+    with output_path.open(open_mode, encoding="utf-8", buffering=1) as out_fh:
+        for batch_results, elapsed in batch_iter:
+            last_db = ""
+            last_qid: Any = ""
+            for row, raw_completion, truncated in batch_results:
+                db_id = str(row["db_id"])
+                last_db = db_id
+                last_qid = row["question_id"]
+                record = _build_record(
+                    row=row,
+                    dialect=dialect,
+                    schema=parsed_schemas_by_db[db_id],
+                    foreign_keys=parsed_fks_by_db[db_id],
+                    raw_completion=raw_completion,
+                    truncated=truncated,
+                    seed=args.seed,
+                    model_id=model_id,
+                    sqlglot_ver=sqlglot_ver,
+                )
+                out_fh.write(json.dumps(record) + "\n")
+                out_fh.flush()
+                done_count += 1
+            if len(batch_results) == 1:
+                print(
+                    f"[{done_count}/{total_count}] db={last_db} qid={last_qid} ({elapsed:.1f}s)",
+                    file=sys.stderr,
+                    flush=True,
                 )
             else:
-                chat_prompt = prompt_text
-
-            inputs = tokenizer(chat_prompt, return_tensors="pt").to(model.device)
-            prompt_len = int(inputs["input_ids"].shape[1])
-
-            with torch.inference_mode():
-                generated = model.generate(
-                    **inputs,
-                    max_new_tokens=args.max_new_tokens,
-                    do_sample=False,
-                    pad_token_id=tokenizer.eos_token_id,
+                print(
+                    f"[{done_count}/{total_count}] batch={len(batch_results)} "
+                    f"last={last_db}:qid={last_qid} ({elapsed:.1f}s)",
+                    file=sys.stderr,
+                    flush=True,
                 )
-            gen_ids = generated[0][prompt_len:]
-            truncated = len(gen_ids) >= args.max_new_tokens
-            raw_completion = tokenizer.decode(gen_ids, skip_special_tokens=True)
-
-            record = {
-                "question_id": row["question_id"],
-                "db_id": db_id,
-                "difficulty": row.get("difficulty"),
-                "dialect": dialect,
-                "question": question,
-                "evidence": evidence,
-                "schema": schema,
-                "foreign_keys": foreign_keys,
-                "gold_sql": row["SQL"],
-                "raw_completion": raw_completion,
-                "truncated": truncated,
-                "seed": args.seed,
-                "model": model_id,
-                "extractor": "extract_fenced_or_last_sql",
-                "group_by_vibes_version": gbv_version,
-                "sqlglot_version": sqlglot_ver,
-            }
-            out_fh.write(json.dumps(record) + "\n")
-            out_fh.flush()
-            elapsed = time.monotonic() - t0
-            print(
-                f"[{idx}/{len(sampled)}] db={db_id} qid={row['question_id']} ({elapsed:.1f}s)",
-                file=sys.stderr,
-                flush=True,
-            )
     return 0
 
 
@@ -498,6 +891,45 @@ def build_parser() -> argparse.ArgumentParser:
             f"Hugging Face model ID or preset ({', '.join(MODEL_PRESETS)}). "
             f"Default: {DEFAULT_MODEL}."
         ),
+    )
+    gen.add_argument(
+        "--backend",
+        choices=("hf", "vllm"),
+        default="hf",
+        help="Inference backend: 'hf' (Transformers) or 'vllm' (GPU/TPU). Default: hf.",
+    )
+    gen.add_argument(
+        "--batch-size",
+        type=int,
+        default=None,
+        help=(
+            f"Batch/chunk size (default: 1 for hf, {DEFAULT_VLLM_CHUNK_SIZE} for vllm). "
+            "Batching > 1 groups prompts by db_id and can introduce minor "
+            "bfloat16 tie-breaking differences."
+        ),
+    )
+    gen.add_argument(
+        "--dtype",
+        choices=("bfloat16", "float16", "auto"),
+        default="bfloat16",
+        help="Model weight dtype ('bfloat16', 'float16', or 'auto'). Default: bfloat16.",
+    )
+    gen.add_argument(
+        "--max-model-len",
+        type=int,
+        default=None,
+        help="Optional context length limit passed to vLLM (useful on 32 GB TPUs).",
+    )
+    gen.add_argument(
+        "--prefix-caching",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Explicitly enable or disable vLLM prefix caching (--backend vllm only).",
+    )
+    gen.add_argument(
+        "--resume",
+        action="store_true",
+        help="Skip question_ids already present in --output and append remaining rows.",
     )
 
     score = subparsers.add_parser("score", help="Score JSONL records with core evaluators.")
