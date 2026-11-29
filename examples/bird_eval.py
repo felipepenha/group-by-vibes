@@ -37,7 +37,6 @@ DEFAULT_MODEL = "Qwen/Qwen2.5-Coder-3B-Instruct"
 DEFAULT_VLLM_CHUNK_SIZE = 64
 MODEL_PRESETS: dict[str, str] = {
     "qwen-3b": "Qwen/Qwen2.5-Coder-3B-Instruct",
-    "xiyansql-3b": "XGenerationLab/XiYanSQL-QwenCoder-3B-2504",
     "finer-sql-3b": "griffith-bigdata/FINER-SQL-3B-v2",
 }
 

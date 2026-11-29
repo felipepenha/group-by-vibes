@@ -157,7 +157,7 @@ assert score == 1.0
 
 ## Worked Examples
 
-The worked examples below use real BIRD-dev predictions (from [`bird_xiyansql_3b.jsonl`](https://github.com/felipepenha/group-by-vibes/blob/main/examples/logs/bird_xiyansql_3b.jsonl) and [`bird_qwen_3b.jsonl`](https://github.com/felipepenha/group-by-vibes/blob/main/examples/logs/bird_qwen_3b.jsonl)) alongside targeted minimal queries, all scored with `max_order=4` (`dialect="sqlite"` unless noted). Each thematic subsection isolates a distinct behavior of SQL-BLEU.
+The worked examples below use real BIRD-dev predictions (including rows from [`bird_qwen_3b.jsonl`](https://github.com/felipepenha/group-by-vibes/blob/main/examples/logs/bird_qwen_3b.jsonl)) alongside targeted minimal queries, all scored with `max_order=4` (`dialect="sqlite"` unless noted). Each thematic subsection isolates a distinct behavior of SQL-BLEU.
 
 ### Length Mismatches: Missing vs. Extra Clauses
 
@@ -165,7 +165,7 @@ Missing and extra clauses are penalized by **different terms** in the SQL-BLEU f
 
 #### Missing Clauses (`C < R` — Brevity Penalty)
 
-*Real BIRD `question_id=297` (`student_club`, XiYanSQL-3B)*
+*Real BIRD `question_id=297` (`student_club`)*
 
 * **Prediction:** `SELECT notes FROM income WHERE date_received = '2019-09-14'`
 * **Golden:** `SELECT notes FROM income WHERE source = 'Fundraising' AND date_received = '2019-09-14'`
@@ -216,7 +216,7 @@ The same mechanism applies to even minor extra tokens in real benchmark outputs:
 
 ### Structural & Literal Errors: Count Clipping and n-Gram Decay
 
-*Real BIRD `question_id=49` (`card_games`, XiYanSQL-3B)*
+*Real BIRD `question_id=49` (`card_games`)*
 
 * **Prediction:** `SELECT id FROM cards WHERE borderColor = 'white' AND cardKingdomId IS NULL AND cardKingdomFoilId IS NULL`
 * **Golden:** `SELECT id FROM cards WHERE borderColor = 'borderless' AND (cardKingdomId IS NULL OR cardKingdomFoilId IS NULL) ORDER BY id`
@@ -244,7 +244,7 @@ $$
 
 ### Zero 4-Gram Overlap: Unsmoothed Collapse vs. Add-1 Smoothing
 
-*Real BIRD `question_id=96` (`card_games`, XiYanSQL-3B)*
+*Real BIRD `question_id=96` (`card_games`)*
 
 * **Prediction:** `SELECT COUNT(id) FROM cards WHERE frameVersion >= '2015'`
 * **Golden:** `SELECT COUNT(DISTINCT name) AS number_of_cards FROM cards WHERE isTextless = 0 AND CAST(frameVersion AS INTEGER) >= 2015`
@@ -327,7 +327,7 @@ $$
 
 ### Corpus Micro-Aggregation vs. Sentence Averages
 
-Corpus `SqlBleu` sums clipped matches, candidate counts, and token lengths across all scored examples **before** dividing—it does **not** average per-example scores. Aggregating the three real XiYanSQL-3B BIRD-dev examples above (`#297`, `#49`, `#96`) pools their lengths to \(C = 35\), \(R = 55\) and their n-gram counts to \(\left[\frac{31}{35}, \frac{21}{32}, \frac{14}{29}, \frac{7}{26}\right]\):
+Corpus `SqlBleu` sums clipped matches, candidate counts, and token lengths across all scored examples **before** dividing—it does **not** average per-example scores. Aggregating the three real BIRD-dev examples above (`#297`, `#49`, `#96`) pools their lengths to \(C = 35\), \(R = 55\) and their n-gram counts to \(\left[\frac{31}{35}, \frac{21}{32}, \frac{14}{29}, \frac{7}{26}\right]\):
 
 $$
 \text{BP}_{\text{corpus}} = \exp\!\left(1 - \frac{55}{35}\right) = e^{-4/7} \approx 0.5647, \qquad
