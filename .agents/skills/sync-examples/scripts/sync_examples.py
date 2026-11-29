@@ -84,6 +84,72 @@ class ScoredRun:
     scores: dict[str, Any]
 
 
+def _run_sort_key(run: ScoredRun) -> tuple[float, str, str]:
+    bleu = run.scores.get("sql_bleu", {}).get("bleu")
+    bleu_val = float(bleu) if bleu is not None else -1.0
+    return (-bleu_val, run.model.lower(), run.stem)
+
+
+def _check_headline_sql_bleu_order(readme_text: str) -> list[str]:
+    """Verify every `### Headline Comparison` table orders models descending by SQL-BLEU."""
+    errors: list[str] = []
+    lines = readme_text.splitlines()
+    for idx, line in enumerate(lines):
+        if not line.strip().startswith("### Headline Comparison"):
+            continue
+        table_lines: list[str] = []
+        for sub_line in lines[idx + 1 :]:
+            stripped = sub_line.strip()
+            if not table_lines:
+                if not stripped:
+                    continue
+                if stripped.startswith("|"):
+                    table_lines.append(stripped)
+                    continue
+                if stripped.startswith("#"):
+                    break
+            elif stripped.startswith("|"):
+                table_lines.append(stripped)
+            else:
+                break
+        if len(table_lines) < 3:
+            errors.append("examples/README.md: incomplete table under `### Headline Comparison`.")
+            continue
+        headers = [cell.strip().strip("`") for cell in table_lines[0].strip("|").split("|")]
+        model_cols = [
+            (col_idx, hdr)
+            for col_idx, hdr in enumerate(headers[1:], start=1)
+            if not hdr.startswith("Delta (")
+        ]
+        bleu_row: list[str] | None = None
+        for row_line in table_lines[2:]:
+            cells = [cell.strip().strip("`") for cell in row_line.strip("|").split("|")]
+            if cells and cells[0] == "**SQL-BLEU**":
+                bleu_row = cells
+                break
+        if bleu_row is None:
+            errors.append("examples/README.md: missing `**SQL-BLEU**` row in Headline Comparison.")
+            continue
+        pairs: list[tuple[str, float]] = []
+        for col_idx, model_name in model_cols:
+            if col_idx >= len(bleu_row):
+                continue
+            try:
+                pairs.append((model_name, float(bleu_row[col_idx])))
+            except ValueError:
+                errors.append(
+                    f"examples/README.md: non-numeric SQL-BLEU {bleu_row[col_idx]!r} "
+                    f"for `{model_name}`."
+                )
+        for (m0, b0), (m1, b1) in zip(pairs, pairs[1:], strict=False):
+            if b0 < b1:
+                errors.append(
+                    "examples/README.md: Headline Comparison models must be ordered descending "
+                    f"by SQL-BLEU (`{m0}`={b0:.4f} precedes `{m1}`={b1:.4f})."
+                )
+    return errors
+
+
 def _repo_root() -> Path:
     here = Path(__file__).resolve()
     for candidate in here.parents:
@@ -960,7 +1026,7 @@ def cmd_run(root: Path, *, update_readme: bool, include_probes: bool) -> int:
     for (dialect, num_rows), cohort_runs in sorted(
         cohorts.items(), key=lambda item: (item[0][0], -item[0][1])
     ):
-        cohort_runs_sorted = sorted(cohort_runs, key=lambda r: r.stem)
+        cohort_runs_sorted = sorted(cohort_runs, key=_run_sort_key)
         rendered_blocks.append(
             "\n".join(_render_cohort_report(dialect, num_rows, cohort_runs_sorted))
         )
@@ -1036,6 +1102,7 @@ def cmd_verify(root: Path, *, include_probes: bool) -> int:
     banned_hits = BANNED_WORD_RE.findall(readme)
     if banned_hits:
         errors.append(f"examples/README.md contains banned words: {sorted(set(banned_hits))}")
+    errors.extend(_check_headline_sql_bleu_order(readme))
 
     if errors:
         for err in errors:

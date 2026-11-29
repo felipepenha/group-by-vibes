@@ -47,15 +47,19 @@ evaluators, version, and benchmark logs using
      `examples/bird_eval.py score`.
    * Regenerates the Markdown tables in `examples/README.md` from
      `## Comparative Evaluation Report` (or `## Sample Evaluation Report`) up to
-     `### Key Comparative Takeaways`, grouped by `(dialect, num_rows)` cohort,
+     `### Key Comparative Takeaways`, grouped by `(dialect, num_rows)` cohort
+     and ordered left-to-right from greater `SQL-BLEU` to lower `SQL-BLEU`,
      while preserving CLI usage above and prose takeaways below.
 
 3. **Refresh CLI commands and prose takeaways in `examples/README.md`**:
 
    * If new non-probe model logs were added to `examples/logs/`, ensure
-     `### 1. Generate Model Outputs` includes their `generate` command (omitting
-     `--sample-size` so full splits remain the default) and
+     `### 1. Generate Model Outputs` includes their `generate` and `tail -f`
+     commands (omitting `--sample-size` so full splits remain the default) and
      `### 2. Offline Re-Scoring` includes their `score --output ...json` command.
+   * Keep all models ordered from **greater `SQL-BLEU` to lower `SQL-BLEU`**
+     both **left-to-right** (tables, metadata, inline model lists) and
+     **top-to-bottom** (`generate`, `tail -f`, and `score` command blocks).
    * Update `### Key Comparative Takeaways` so observations, paired wins, failure
      deltas, and metric trade-offs reflect the freshly generated tables and any
      newly added evaluators.

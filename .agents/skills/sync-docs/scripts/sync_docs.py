@@ -231,6 +231,119 @@ def parse_example_report_tables(examples_readme_text: str) -> ExampleReportTable
     )
 
 
+def _extract_markdown_subsection(text: str, start_prefix: str, end_prefix: str) -> str:
+    """Return text between `start_prefix` and the next heading starting with `end_prefix`."""
+    start_match = re.search(rf"^{re.escape(start_prefix)}.*$", text, flags=re.MULTILINE)
+    if not start_match:
+        return ""
+    rest = text[start_match.end() :]
+    end_match = re.search(rf"^{re.escape(end_prefix)}", rest, flags=re.MULTILINE)
+    return rest[: end_match.start()] if end_match else rest
+
+
+def _check_sql_bleu_ordering(
+    examples_readme_text: str, parsed_report: ExampleReportTables
+) -> list[str]:
+    """Verify models are ordered descending by SQL-BLEU left-to-right and top-to-bottom."""
+    issues: list[str] = []
+    lines = parsed_report.headline_table.splitlines()
+    if len(lines) < 3:
+        return issues
+
+    headers = [cell.strip().strip("`") for cell in lines[0].strip().strip("|").split("|")]
+    model_cols = [
+        (idx, hdr)
+        for idx, hdr in enumerate(headers[1:], start=1)
+        if not hdr.startswith("Delta (")
+    ]
+    bleu_cells: list[str] | None = None
+    for row_line in lines[2:]:
+        cells = [cell.strip().strip("`") for cell in row_line.strip().strip("|").split("|")]
+        if cells and cells[0] == "**SQL-BLEU**":
+            bleu_cells = cells
+            break
+    if bleu_cells is None:
+        return issues
+
+    model_bleus: list[tuple[str, float]] = []
+    for col_idx, model_name in model_cols:
+        if col_idx >= len(bleu_cells):
+            continue
+        try:
+            model_bleus.append((model_name, float(bleu_cells[col_idx])))
+        except ValueError:
+            issues.append(
+                f"examples/README.md: non-numeric SQL-BLEU {bleu_cells[col_idx]!r} "
+                f"for `{model_name}`."
+            )
+            return issues
+
+    for (m0, b0), (m1, b1) in zip(model_bleus, model_bleus[1:], strict=False):
+        if b0 < b1:
+            issues.append(
+                "examples/README.md: Headline Comparison models must be ordered descending "
+                f"by SQL-BLEU (`{m0}`={b0:.4f} precedes `{m1}`={b1:.4f})."
+            )
+
+    expected_models = [model for model, _ in model_bleus]
+    expected_model_set = set(expected_models)
+
+    reports_match = re.search(
+        r"^\*\s+\*\*Score Reports:\*\*\s+(.+)$",
+        examples_readme_text,
+        flags=re.MULTILINE,
+    )
+    expected_logs: list[str] = []
+    if reports_match:
+        stems = re.findall(r"`examples/logs/([^`]+)_scores\.json`", reports_match.group(1))
+        expected_logs = [f"{stem}.jsonl" for stem in stems]
+    expected_log_set = set(expected_logs)
+
+    gen_section = _extract_markdown_subsection(
+        examples_readme_text, "### 1. Generate Model Outputs", "### 2. Offline Re-Scoring"
+    )
+    if gen_section and expected_models:
+        found_models = [
+            m
+            for m in re.findall(r"--model\s+([^\s\\`]+)", gen_section)
+            if m in expected_model_set
+        ]
+        if found_models != expected_models:
+            issues.append(
+                "examples/README.md: `### 1. Generate Model Outputs` `--model` order "
+                f"{found_models} does not match descending SQL-BLEU order {expected_models}."
+            )
+
+    if gen_section and expected_logs:
+        found_tails = [
+            f
+            for f in re.findall(r"tail\s+-f\s+examples/logs/([^\s`]+\.jsonl)", gen_section)
+            if f in expected_log_set
+        ]
+        if found_tails != expected_logs:
+            issues.append(
+                "examples/README.md: `### 1. Generate Model Outputs` `tail -f` order "
+                f"{found_tails} does not match descending SQL-BLEU order {expected_logs}."
+            )
+
+    score_section = _extract_markdown_subsection(
+        examples_readme_text, "### 2. Offline Re-Scoring", "## "
+    )
+    if score_section and expected_logs:
+        found_inputs = [
+            f
+            for f in re.findall(r"--input\s+examples/logs/([^\s\\`]+\.jsonl)", score_section)
+            if f in expected_log_set
+        ]
+        if found_inputs != expected_logs:
+            issues.append(
+                "examples/README.md: `### 2. Offline Re-Scoring` `--input` order "
+                f"{found_inputs} does not match descending SQL-BLEU order {expected_logs}."
+            )
+
+    return issues
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -416,9 +529,8 @@ def collect_issues(repo_root: Path, *, check_snippets: bool = True) -> AuditSumm
 
     # 5. Benchmark table & version parity
     try:
-        parsed_report = parse_example_report_tables(
-            examples_readme_path.read_text(encoding="utf-8")
-        )
+        examples_readme_text = examples_readme_path.read_text(encoding="utf-8")
+        parsed_report = parse_example_report_tables(examples_readme_text)
         benchmarks_text = benchmarks_path.read_text(encoding="utf-8")
         if pyproject_ver and parsed_report.gbv_version != pyproject_ver:
             issues.append(
@@ -445,6 +557,7 @@ def collect_issues(repo_root: Path, *, check_snippets: bool = True) -> AuditSumm
                 "docs/mkdocs/benchmarks.md: Component Matching F1 table out of sync "
                 "with examples/README.md."
             )
+        issues.extend(_check_sql_bleu_ordering(examples_readme_text, parsed_report))
     except ValueError as exc:
         issues.append(str(exc))
 

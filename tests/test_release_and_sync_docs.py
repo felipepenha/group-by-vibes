@@ -217,7 +217,7 @@ def test_sync_docs_run_restores_benchmarks_and_is_idempotent(tmp_path: Path) -> 
     stale_benchmarks = expected_benchmarks.replace(
         f"`group_by_vibes` `{group_by_vibes.__version__}`", "`group_by_vibes` `0.0.1`"
     ).replace(
-        "| **SQL-BLEU** | `0.2646` |",
+        "| **SQL-BLEU** | `0.3703` |",
         "| **SQL-BLEU** | `0.9999` |",
     )
     benchmarks_path.write_text(stale_benchmarks, encoding="utf-8")
@@ -260,3 +260,47 @@ def test_sync_docs_detects_pypi_links_assets_and_nav_drift(tmp_path: Path) -> No
     (tmp_path / "docs" / "mkdocs" / "unlisted.md").write_text("# Unlisted\n", encoding="utf-8")
     nav_issues = sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues
     assert any("unlisted.md" in item for item in nav_issues)
+
+
+def test_sync_docs_detects_non_descending_sql_bleu_order(tmp_path: Path) -> None:
+    sync_docs_mod = _load_script_module("test_sync_docs_mod", SYNC_DOCS_SCRIPT)
+    _scaffold_docs_repo(tmp_path)
+
+    examples_readme_path = tmp_path / "examples" / "README.md"
+    benchmarks_path = tmp_path / "docs" / "mkdocs" / "benchmarks.md"
+    original_examples = examples_readme_path.read_text(encoding="utf-8")
+    original_benchmarks = benchmarks_path.read_text(encoding="utf-8")
+
+    # 1. Left-to-right non-descending SQL-BLEU in Headline Comparison table is flagged
+    bad_table_examples = original_examples.replace(
+        "| **SQL-BLEU** | `0.3703` | `0.3620` |",
+        "| **SQL-BLEU** | `0.3500` | `0.3620` |",
+        1,
+    )
+    assert bad_table_examples != original_examples
+    examples_readme_path.write_text(bad_table_examples, encoding="utf-8")
+    benchmarks_path.write_text(
+        original_benchmarks.replace(
+            "| **SQL-BLEU** | `0.3703` | `0.3620` |",
+            "| **SQL-BLEU** | `0.3500` | `0.3620` |",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    table_issues = sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues
+    assert any("ordered descending by SQL-BLEU" in item for item in table_issues)
+
+    # 2. Top-to-bottom non-descending CLI order is flagged
+    benchmarks_path.write_text(original_benchmarks, encoding="utf-8")
+    bad_cli_examples = original_examples.replace(
+        "--model seeklhy/OmniSQL-14B", "--model TEMP_SWAP_MODEL", 1
+    )
+    bad_cli_examples = bad_cli_examples.replace(
+        "--model Snowflake/Arctic-Text2SQL-R1-7B", "--model seeklhy/OmniSQL-14B", 1
+    )
+    bad_cli_examples = bad_cli_examples.replace(
+        "--model TEMP_SWAP_MODEL", "--model Snowflake/Arctic-Text2SQL-R1-7B", 1
+    )
+    examples_readme_path.write_text(bad_cli_examples, encoding="utf-8")
+    cli_issues = sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues
+    assert any("`### 1. Generate Model Outputs` `--model` order" in item for item in cli_issues)
