@@ -6,6 +6,7 @@ import argparse
 import ast
 import contextlib
 import hashlib
+import importlib.metadata
 import inspect
 import io
 import re
@@ -541,6 +542,12 @@ def collect_issues(repo_root: Path, *, check_snippets: bool = True) -> AuditSumm
             issues.append(
                 f"benchmark/README.md: version `{parsed_report.gbv_version}` != "
                 f"`group_by_vibes.__version__` `{group_by_vibes.__version__}`."
+            )
+        installed_sqlglot = importlib.metadata.version("sqlglot")
+        if parsed_report.sqlglot_version != installed_sqlglot:
+            issues.append(
+                f"benchmark/README.md: sqlglot version `{parsed_report.sqlglot_version}` != "
+                f"installed `sqlglot` version `{installed_sqlglot}` (run sync-benchmark first)."
             )
         if parsed_report.version_line not in benchmarks_text:
             issues.append(

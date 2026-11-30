@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
 import io
 import json
@@ -304,3 +305,28 @@ def test_sync_docs_detects_non_descending_sql_bleu_order(tmp_path: Path) -> None
     examples_readme_path.write_text(bad_cli_examples, encoding="utf-8")
     cli_issues = sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues
     assert any("`### 1. Generate Model Outputs` `--model` order" in item for item in cli_issues)
+
+
+def test_sync_docs_detects_stale_sqlglot_version(tmp_path: Path) -> None:
+    sync_docs_mod = _load_script_module("test_sync_docs_mod", SYNC_DOCS_SCRIPT)
+    _scaffold_docs_repo(tmp_path)
+
+    installed_sqlglot = importlib.metadata.version("sqlglot")
+    examples_readme_path = tmp_path / "benchmark" / "README.md"
+    benchmarks_path = tmp_path / "docs" / "mkdocs" / "benchmarks.md"
+
+    examples_readme_path.write_text(
+        examples_readme_path.read_text(encoding="utf-8").replace(
+            f"`sqlglot` `{installed_sqlglot}`", "`sqlglot` `0.0.1`"
+        ),
+        encoding="utf-8",
+    )
+    benchmarks_path.write_text(
+        benchmarks_path.read_text(encoding="utf-8").replace(
+            f"`sqlglot` `{installed_sqlglot}`", "`sqlglot` `0.0.1`"
+        ),
+        encoding="utf-8",
+    )
+
+    issues = sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues
+    assert any("sqlglot version" in item and "0.0.1" in item for item in issues)

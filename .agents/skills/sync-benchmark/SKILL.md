@@ -63,6 +63,13 @@ evaluators, version, and benchmark logs using
    * Update `### Key Comparative Takeaways` so observations, paired wins, failure
      deltas, and metric trade-offs reflect the freshly generated tables and any
      newly added evaluators.
+   * **Latest Version Reporting:** `benchmark/README.md` MUST explicitly report
+     the latest `group_by_vibes` (`group_by_vibes.__version__`) and `sqlglot`
+     versions used to score the benchmark under `### Run Metadata`
+     (`* **Extractor & Versions:** \`<extractor>\`, \`group_by_vibes\` \`<version>\`, \`sqlglot\` \`<sqlglot_version>\``).
+     `sync_examples.py run --update-readme` emits this line from the freshly
+     re-scored JSON reports, and `sync_examples.py verify` fails if the line is
+     missing or stale.
    * **Report exclusions & hygiene**: Never include `Syntax Valid`,
      `Schema Grounded`, `syntax_valid_rate`, or `schema_grounded_rate` anywhere
      in `benchmark/README.md`, and keep zero `/Users/` paths, `artifacts/` paths,
@@ -77,5 +84,7 @@ evaluators, version, and benchmark logs using
    ```
 
    Confirm every non-probe log has fresh scores matching the current
-   `group_by_vibes` and `sqlglot` versions, `benchmark/README.md` passes all
-   exclusion and hygiene checks, linting passes, and all tests pass.
+   `group_by_vibes` and `sqlglot` versions, the structured
+   `* **Extractor & Versions:**` line in `benchmark/README.md` reports those
+   latest versions, `benchmark/README.md` passes all exclusion and hygiene
+   checks, linting passes, and all tests pass.

@@ -68,6 +68,11 @@ BANNED_WORD_RE = re.compile(
     r"\b(" + "|".join(re.escape(word) for word in BANNED_PROMO_WORDS) + r")\b",
     re.IGNORECASE,
 )
+EXTRACTOR_VERSIONS_RE = re.compile(
+    r"^\*\s+\*\*Extractor & Versions:\*\*\s+`([^`]+)`\s*,\s*"
+    r"`group_by_vibes`\s+`([^`]+)`\s*,\s*`sqlglot`\s+`([^`]+)`",
+    flags=re.MULTILINE,
+)
 
 
 @dataclass(frozen=True)
@@ -1089,10 +1094,22 @@ def cmd_verify(root: Path, *, include_probes: bool) -> int:
         if rel_score not in readme:
             errors.append(f"benchmark/README.md missing reference to {rel_score}")
 
-    if gbv_ver not in readme:
-        errors.append(f"benchmark/README.md missing group_by_vibes version {gbv_ver!r}")
-    if sqlglot_ver not in readme:
-        errors.append(f"benchmark/README.md missing sqlglot version {sqlglot_ver!r}")
+    version_matches = EXTRACTOR_VERSIONS_RE.findall(readme)
+    if not version_matches:
+        errors.append(
+            "benchmark/README.md missing `* **Extractor & Versions:**` line "
+            "reporting latest versions"
+        )
+    else:
+        for _extractor, reported_gbv, reported_sqlglot in version_matches:
+            if reported_gbv != gbv_ver:
+                errors.append(
+                    f"benchmark/README.md group_by_vibes version {reported_gbv!r} != {gbv_ver!r}"
+                )
+            if reported_sqlglot != sqlglot_ver:
+                errors.append(
+                    f"benchmark/README.md sqlglot version {reported_sqlglot!r} != {sqlglot_ver!r}"
+                )
 
     for term in FORBIDDEN_README_SUBSTRINGS:
         if term in readme:
