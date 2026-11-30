@@ -5,13 +5,12 @@ from __future__ import annotations
 import ast
 import contextlib
 import io
+from pathlib import Path
 import re
 import sys
+import tomllib
 import types
 import unittest
-from pathlib import Path
-
-import tomllib
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = SKILL_DIR / "scripts"
@@ -33,6 +32,23 @@ class SkillDocsTests(unittest.TestCase):
         frontmatter = text[4:end_idx]
         self.assertRegex(frontmatter, r"(?m)^name:\s*colab-cli\s*$")
         self.assertRegex(frontmatter, r"(?m)^description:\s*.+$")
+        self.assertRegex(frontmatter, r"(?m)^license:\s*.+$")
+        compat_match = re.search(r"(?m)^compatibility:\s*(.+)$", frontmatter)
+        self.assertIsNotNone(compat_match, "SKILL.md frontmatter must declare compatibility")
+        assert compat_match is not None
+        self.assertLessEqual(len(compat_match.group(1).strip()), 500)
+        self.assertRegex(frontmatter, r"(?m)^metadata:\s*$")
+        self.assertRegex(frontmatter, r"(?m)^\s+author:\s*felipepenha\s*$")
+        self.assertRegex(frontmatter, r'(?m)^\s+version:\s*"\d+\.\d+\.\d+"\s*$')
+        self.assertRegex(
+            frontmatter,
+            r"(?m)^\s+repository:\s*https://github\.com/felipepenha/agents\s*$",
+        )
+
+    def test_license_file_present(self) -> None:
+        license_path = SKILL_DIR / "LICENSE"
+        self.assertTrue(license_path.is_file(), "Skill directory must include a sibling LICENSE file")
+        self.assertIn("MIT License", license_path.read_text(encoding="utf-8"))
 
     def test_no_stale_repo_or_hardcoded_uv_run_assumptions(self) -> None:
         for doc_name in ("SKILL.md", "README.md"):
@@ -57,8 +73,7 @@ class SkillDocsTests(unittest.TestCase):
 
     def test_readme_install_command_points_to_agents_repo(self) -> None:
         readme = (SKILL_DIR / "README.md").read_text(encoding="utf-8")
-        expected_cmd = "npx skills add https://github.com/felipepenha/agents --skill colab-cli"
-        self.assertIn(expected_cmd, readme)
+        self.assertIn("npx skills add https://github.com/felipepenha/agents --skill colab-cli", readme)
 
     def test_all_relative_markdown_links_resolve(self) -> None:
         for doc_name in ("SKILL.md", "README.md"):

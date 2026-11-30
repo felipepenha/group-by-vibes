@@ -8,6 +8,12 @@ description: >-
   sessions. Reads `colab.toml` when present to configure session name and
   resources automatically, and asks the user for resource options when no
   `colab.toml` is present.
+license: MIT (see LICENSE)
+compatibility: Requires macOS or Linux, network access to Google Colab, and google-colab-cli (or uv/uvx); optional helper requires Python 3.11+.
+metadata:
+  author: felipepenha
+  version: "1.0.0"
+  repository: https://github.com/felipepenha/agents
 ---
 
 # Colab CLI Operator

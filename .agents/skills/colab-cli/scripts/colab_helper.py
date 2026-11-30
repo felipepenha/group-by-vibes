@@ -8,15 +8,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from pathlib import Path
 import re
 import shlex
 import shutil
 import sys
 import tarfile
-from pathlib import Path
-from typing import Any
-
 import tomllib
+from typing import Any
 
 COLAB_CLI_PACKAGE = "google-colab-cli==0.8.0"
 SUPPORTED_GPUS = ("T4", "L4", "G4", "H100", "A100")
@@ -113,8 +112,9 @@ def resolve_colab_cmd(
             return ([str(venv_colab)], "project-venv")
 
         pyproject = cur / "pyproject.toml"
-        if pyproject.is_file() and pyproject_declares_colab(pyproject) and uv_bin:
-            return (["uv", "run", "colab"], "project-pyproject-uv")
+        if pyproject.is_file() and pyproject_declares_colab(pyproject):
+            if uv_bin:
+                return (["uv", "run", "colab"], "project-pyproject-uv")
 
         if pyproject.is_file() or (cur / ".git").exists() or cur == cur.parent:
             break
@@ -371,13 +371,7 @@ def build_execution_plan(
             "steps": [
                 {
                     "action": "run",
-                    "cmd": [
-                        *colab_cmd,
-                        "run",
-                        *resource_flags,
-                        *session_args,
-                        str(entrypoint_path),
-                    ],
+                    "cmd": [*colab_cmd, "run", *resource_flags, *session_args, str(entrypoint_path)],
                 }
             ],
             "stop_on_exit": False,
