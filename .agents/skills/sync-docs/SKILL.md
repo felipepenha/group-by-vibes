@@ -17,7 +17,7 @@ Keep `README.md`, `mkdocs.yml`, `docs/mkdocs/`, and mirrored `docs/mkdocs/assets
 
 ## Dependencies
 
-* **`sync-examples`:** When evaluators or `benchmark/logs/` changed, run `sync-examples` first so `benchmark/README.md` and `benchmark/logs/*_scores.json` reflect the latest scores and package version before syncing `docs/mkdocs/benchmarks.md`.
+* **`sync-benchmark`:** When evaluators or `benchmark/logs/` changed, run `sync-benchmark` first so `benchmark/README.md` and `benchmark/logs/*_scores.json` reflect the latest scores and package version before syncing `docs/mkdocs/benchmarks.md`.
 * **`docs.yml`:** Pushes to `main` touching `mkdocs.yml`, `docs/mkdocs/**`, `pyproject.toml`, `uv.lock`, or `.github/workflows/docs.yml` automatically deploy the MkDocs site to GitHub Pages.
 
 ## Documentation Surfaces

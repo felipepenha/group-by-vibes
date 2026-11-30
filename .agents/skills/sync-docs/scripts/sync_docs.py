@@ -535,7 +535,7 @@ def collect_issues(repo_root: Path, *, check_snippets: bool = True) -> AuditSumm
         if pyproject_ver and parsed_report.gbv_version != pyproject_ver:
             issues.append(
                 f"benchmark/README.md: version `{parsed_report.gbv_version}` != "
-                f"`pyproject.toml` version `{pyproject_ver}` (run sync-examples first)."
+                f"`pyproject.toml` version `{pyproject_ver}` (run sync-benchmark first)."
             )
         if parsed_report.gbv_version != group_by_vibes.__version__:
             issues.append(

@@ -873,7 +873,7 @@ def test_bird_eval_ddl_to_foreign_keys_and_sync_examples_rendering() -> None:
     # sync_examples rendering tests (2-run with None/non-None & 3-run)
     sync_mod = _load_script_module(
         "test_sync_examples_mod",
-        REPO_ROOT / ".agents" / "skills" / "sync-examples" / "scripts" / "sync_examples.py",
+        REPO_ROOT / ".agents" / "skills" / "sync-benchmark" / "scripts" / "sync_examples.py",
     )
 
     def make_run(

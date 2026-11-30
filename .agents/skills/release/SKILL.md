@@ -6,7 +6,7 @@ description: >-
   `sync-docs` skill first to ensure `README.md`, `mkdocs.yml`, and
   `docs/mkdocs/` are up to date before bumping `pyproject.toml`,
   `src/group_by_vibes/__init__.py`, `CHANGELOG.md`, `uv.lock`, and example
-  score logs (`sync-examples`), verifies built sdist/wheel artifacts and CI
+  score logs (`sync-benchmark`), verifies built sdist/wheel artifacts and CI
   checks, cuts a matching `v<version>` GitHub Release, and verifies the live
   PyPI upload. Use when cutting a release, bumping the package version, or
   publishing to PyPI.
@@ -19,7 +19,7 @@ Prepare, verify, and publish a PyPI release of `group-by-vibes` using the `sync-
 ## Dependencies
 
 * **`sync-docs` (Required Step 1):** Must always be invoked as the first step to ensure `README.md` (rendered on PyPI), `mkdocs.yml`, `docs/mkdocs/`, `CONTRIBUTING.md`, and mirrored `docs/mkdocs/assets/` reflect every feature, evaluator, and dependency change in the release—and re-run after bumping to refresh versioned benchmark tables.
-* **`sync-examples`:** Re-scores `benchmark/logs/` and updates `benchmark/README.md` with the bumped `group_by_vibes` version.
+* **`sync-benchmark`:** Re-scores `benchmark/logs/` and updates `benchmark/README.md` with the bumped `group_by_vibes` version.
 * **Tools:** `uv` and authenticated `gh` CLI (`repo` and `workflow` scopes).
 
 ## Steps

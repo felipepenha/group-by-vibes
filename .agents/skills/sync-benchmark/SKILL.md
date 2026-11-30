@@ -1,5 +1,5 @@
 ---
-name: sync-examples
+name: sync-benchmark
 description: >-
   Audits benchmark logs in `benchmark/logs/` against exported `group_by_vibes`
   metrics and measurements, wires new evaluators into `benchmark/bird_eval.py`
@@ -8,7 +8,7 @@ description: >-
   change, new models are evaluated, or package metrics or versions change.
 ---
 
-# Sync Examples (`sync-examples`)
+# Sync Benchmark (`sync-benchmark`)
 
 Keep `benchmark/logs/*_scores.json` and the comparative evaluation report in
 `benchmark/README.md` synchronized with the current `group_by_vibes` package
