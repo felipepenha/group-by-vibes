@@ -6,11 +6,11 @@ import contextlib
 import io
 import json
 import os
-from pathlib import Path
 import sys
 import tarfile
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
@@ -61,7 +61,10 @@ class ResolveColabCmdTests(unittest.TestCase):
     def test_pyproject_declares_colab_variants(self) -> None:
         variants = [
             '[project]\nname = "a"\nversion = "0.1"\ndependencies = ["google-colab-cli>=0.1"]\n',
-            '[project]\nname = "a"\nversion = "0.1"\n[project.optional-dependencies]\ncolab = ["google_colab_cli"]\n',
+            (
+                '[project]\nname = "a"\nversion = "0.1"\n'
+                '[project.optional-dependencies]\ncolab = ["google_colab_cli"]\n'
+            ),
             '[dependency-groups]\ndev = [{include-group = "lint"}, "Google.Colab.CLI[extra]"]\n',
             '[tool.uv]\ndev-dependencies = ["google-colab-cli"]\n',
         ]
@@ -127,7 +130,8 @@ class ResolveColabCmdTests(unittest.TestCase):
             ):
                 rc = colab_helper.main(["resolve", "--cwd", str(root)])
             self.assertEqual(rc, 1)
-            self.assertIn(f"uv tool install {colab_helper.COLAB_CLI_PACKAGE}", stderr_buf.getvalue())
+            expected_msg = f"uv tool install {colab_helper.COLAB_CLI_PACKAGE}"
+            self.assertIn(expected_msg, stderr_buf.getvalue())
 
     def test_resolve_cli_json_output_in_process(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -155,9 +159,13 @@ class ConfigDiscoveryAndPlanTests(unittest.TestCase):
             direct.mkdir()
             (direct / "colab.toml").write_text("[session]\nname='a'\n", encoding="utf-8")
             (direct / ".venv").mkdir()
-            (direct / ".venv" / "colab.toml").write_text("[session]\nname='ignored'\n", encoding="utf-8")
+            (direct / ".venv" / "colab.toml").write_text(
+                "[session]\nname='ignored'\n", encoding="utf-8"
+            )
             (direct / ".git").mkdir()
-            (direct / ".git" / "colab.toml").write_text("[session]\nname='ignored'\n", encoding="utf-8")
+            (direct / ".git" / "colab.toml").write_text(
+                "[session]\nname='ignored'\n", encoding="utf-8"
+            )
 
             res_direct = colab_helper.discover_colab_toml(direct)
             self.assertEqual(res_direct["status"], "found")
@@ -166,7 +174,9 @@ class ConfigDiscoveryAndPlanTests(unittest.TestCase):
 
             nested = repo / "proj_b"
             (nested / "config").mkdir(parents=True)
-            (nested / "pyproject.toml").write_text('[project]\nname="b"\nversion="0.1"\n', encoding="utf-8")
+            (nested / "pyproject.toml").write_text(
+                '[project]\nname="b"\nversion="0.1"\n', encoding="utf-8"
+            )
             (nested / "config" / "colab.toml").write_text("[session]\nname='b'\n", encoding="utf-8")
             res_nested = colab_helper.discover_colab_toml(nested)
             self.assertEqual(res_nested["status"], "found")
@@ -278,7 +288,9 @@ class ConfigDiscoveryAndPlanTests(unittest.TestCase):
             self.assertNotIn("rm -f", plan2["steps"][3]["stdin"])
 
             # 3. Ephemeral + install_pyproject with pyproject.toml -> managed + stop
-            (proj / "pyproject.toml").write_text('[project]\nname="x"\nversion="0.1"\n', encoding="utf-8")
+            (proj / "pyproject.toml").write_text(
+                '[project]\nname="x"\nversion="0.1"\n', encoding="utf-8"
+            )
             cfg_path.write_text(
                 '[session]\nname="e3"\nlifecycle="ephemeral"\n'
                 '[run]\nentrypoint="train.py"\ninstall_pyproject=true\n',
@@ -289,7 +301,8 @@ class ConfigDiscoveryAndPlanTests(unittest.TestCase):
                 proj,
                 ["colab"],
             )
-            self.assertEqual([s["action"] for s in plan3["steps"]], ["new", "install", "exec", "stop"])
+            expected_actions = ["new", "install", "exec", "stop"]
+            self.assertEqual([s["action"] for s in plan3["steps"]], expected_actions)
 
             # 4. Ephemeral + sync_dir + .ipynb -> exec -f + stop
             cfg_path.write_text(

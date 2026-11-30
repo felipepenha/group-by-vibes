@@ -8,12 +8,12 @@ not installed or cached locally.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _ALLOWED_ENV_KEYS = ("PATH", "HOME", "USER", "TMPDIR", "UV_CACHE_DIR", "UV_TOOL_DIR")
@@ -102,7 +102,15 @@ class OfflineCLIContractTests(unittest.TestCase):
             "ls": ("--session",),
             "rm": ("--session",),
             "log": ("--session", "--lines", "--type", "--output"),
-            "ssh": ("--session", "--proxy-mode", "--identity", "--gpu", "--tpu", "--high-mem", "--rm"),
+            "ssh": (
+                "--session",
+                "--proxy-mode",
+                "--identity",
+                "--gpu",
+                "--tpu",
+                "--high-mem",
+                "--rm",
+            ),
             "url": ("--session", "--open"),
             "restart-kernel": ("--session",),
             "stop": ("--session",),

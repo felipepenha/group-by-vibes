@@ -5,12 +5,13 @@ from __future__ import annotations
 import ast
 import contextlib
 import io
-from pathlib import Path
 import re
 import sys
-import tomllib
 import types
 import unittest
+from pathlib import Path
+
+import tomllib
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = SKILL_DIR / "scripts"
@@ -56,7 +57,8 @@ class SkillDocsTests(unittest.TestCase):
 
     def test_readme_install_command_points_to_agents_repo(self) -> None:
         readme = (SKILL_DIR / "README.md").read_text(encoding="utf-8")
-        self.assertIn("npx skills add https://github.com/felipepenha/agents --skill colab-cli", readme)
+        expected_cmd = "npx skills add https://github.com/felipepenha/agents --skill colab-cli"
+        self.assertIn(expected_cmd, readme)
 
     def test_all_relative_markdown_links_resolve(self) -> None:
         for doc_name in ("SKILL.md", "README.md"):
