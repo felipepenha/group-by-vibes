@@ -254,3 +254,33 @@ Evaluation on `birdsql/bird_mini_dev` (`sqlite`, `n = 500`): `Qwen/Qwen2.5-Coder
 4. **Length alignment and structural habits drive `SQL-BLEU`:** High unigram/bigram token precision alone does not guarantee high `SQL-BLEU` if generated query length deviates sharply from gold. Models that preserve natural clause lengths and avoid heavy brevity penalties (`Qwen2.5-Coder-32B` length ratio `0.852`, `OmniSQL-14B` `0.900`, `OmniSQL-32B` `0.886`) significantly outscore models that under-generate or over-truncate.
 5. **Truncated completions and wildcards:** Both `OmniSQL-14B`, `OmniSQL-32B`, and `Arctic-ExCoT-32B` complete all `500` rows with `0` truncations and `0.0%` wildcards (with `Arctic-ExCoT-32B` emitting only `0.8%` wildcards). `Qwen2.5-Coder-32B` truncated on `4` complex queries, while `Arctic-Text2SQL-R1-7B` truncated on `9`.
 6. **Metric complementarity:** `Valid SQL Rate`, `SQL-BLEU`, `ComponentMatching`, and `ExactMatching` capture orthogonal signals—schema grounding vs. AST token overlap vs. per-clause F1 vs. whole-query structural equivalence—and complement execution accuracy (`EX`).
+
+## Comparison with Official BIRD Benchmark Evaluation
+
+How do the metrics computed by `group_by_vibes` compare with the official evaluation methodology published by **[BIRD-bench](https://bird-bench.github.io/)** (Li et al., *Can LLM Already Serve as A Database Interface? A Big Bench for Large-Scale Database Grounded Text-to-SQL*, NeurIPS 2023)?
+
+### 1. Methodology & Metric Alignment
+
+| Evaluation Dimension | Official BIRD Benchmark (`bird-bench.github.io`) | `group_by_vibes` Evaluation Suite |
+| :--- | :--- | :--- |
+| **Primary Evaluation Metric** | **Execution Accuracy (EX)**: Measures whether executing candidate SQL against the active SQLite database instance returns the identical data table as the gold query. | **Structural & AST Equivalence**: Evaluates `SQL-BLEU`, AST `ExactMatching` (canonical AST equivalence), and per-clause `ComponentMatching` F1 (`select`, `where`, `group`, `order`, `cte`). |
+| **Execution Dependency** | **Heavy runtime requirement**: Requires live database engines, gigabytes of underlying database tables loaded on disk, and execution timeouts for runaway/expensive queries. | **Zero execution dependencies**: Operates offline on raw SQL text and parsed ASTs via `sqlglot` without running queries or touching production databases. |
+| **Efficiency Metric** | **Valid Efficiency Score (VES)**: Ratios query execution time against gold query time, penalizing slow or unindexed query plans. | **AST Length & Brevity Alignment**: Measures token length ratios, brevity penalties, and clause complexity (e.g., CTE usage, subqueries, and explicit joins). |
+| **Grammar & Schema Validation** | Ad-hoc syntax check (whether `sqlite3.connect().cursor().execute()` succeeds or raises an operational exception). | **Dialect-Aware Validation (`ValidSqlRate`)**: Decomposes dialect-specific syntax errors vs. schema grounding hallucinations (`unknown_table` vs. `unknown_column`). |
+| **Equivalence Handling** | Handled implicitly via result table matching (set/bag equivalence). | Handled explicitly via AST canonicalization: expression normalization, commutative reordering, and foreign-key join collapse. |
+
+### 2. Why `group_by_vibes` Complements Official BIRD EX
+
+Official BIRD leaderboards rely predominantly on **Execution Accuracy (EX)**. While EX is essential for final task-level validation, relying solely on ad-hoc execution evaluation introduces three key limitations that `group_by_vibes` addresses:
+
+1. **Orthogonal Diagnostic Visibility:**
+   * An EX score of `0` does not explain *why* a query failed: did the model hallucinate a column name, emit invalid SQLite syntax, select an unintended projection, or filter with a mismatched constant?
+   * `group_by_vibes` separates failure modes: `ValidSqlRate` flags whether the query is syntactically sound and schema-grounded, while `ComponentMatching` isolates clause-by-clause errors (e.g., high `select` F1 alongside degraded `where` F1).
+
+2. **Safe & Fast Offline CI/CD Benchmarking:**
+   * Official EX evaluation requires mounting multiple SQLite databases (up to tens of gigabytes in the full BIRD benchmark) and executing untrusted model-generated queries that can lock threads, exhaust memory, or trigger infinite loops.
+   * `group_by_vibes` evaluates 500 predictions in under 10 seconds locally on a laptop with zero ML dependencies and zero database infrastructure, enabling continuous integration testing for Text-to-SQL models.
+
+3. **Detection of False Positives from Data Coincidences:**
+   * In execution-only evaluation, a query with divergent logic (e.g., selecting the wrong column or omitting a join condition) can accidentally return the same result table on small, empty, or unconstrained database subsets (spurious execution matches).
+   * Combining AST structural metrics (`SQL-BLEU` and `ExactMatching`) with EX provides high-confidence verification that the generated query matches the target intent in both form and function.
