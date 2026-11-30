@@ -273,16 +273,16 @@ def test_sync_docs_detects_non_descending_sql_bleu_order(tmp_path: Path) -> None
 
     # 1. Left-to-right non-descending SQL-BLEU in Headline Comparison table is flagged
     bad_table_examples = original_examples.replace(
-        "| **SQL-BLEU** | `0.3703` | `0.3699` |",
-        "| **SQL-BLEU** | `0.3500` | `0.3699` |",
+        "| **SQL-BLEU** | `0.3776` | `0.3703` |",
+        "| **SQL-BLEU** | `0.3500` | `0.3703` |",
         1,
     )
     assert bad_table_examples != original_examples
     examples_readme_path.write_text(bad_table_examples, encoding="utf-8")
     benchmarks_path.write_text(
         original_benchmarks.replace(
-            "| **SQL-BLEU** | `0.3703` | `0.3699` |",
-            "| **SQL-BLEU** | `0.3500` | `0.3699` |",
+            "| **SQL-BLEU** | `0.3776` | `0.3703` |",
+            "| **SQL-BLEU** | `0.3500` | `0.3703` |",
             1,
         ),
         encoding="utf-8",
