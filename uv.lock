@@ -1035,6 +1035,16 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+benchmark = [
+    { name = "accelerate", version = "1.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "accelerate", version = "1.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "datasets" },
+    { name = "huggingface-hub" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "transformers", version = "5.20.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "transformers", version = "5.24.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
 examples = [
     { name = "accelerate", version = "1.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "accelerate", version = "1.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -1061,14 +1071,19 @@ docs = [
 
 [package.metadata]
 requires-dist = [
+    { name = "accelerate", marker = "extra == 'benchmark'" },
     { name = "accelerate", marker = "extra == 'examples'" },
+    { name = "datasets", marker = "extra == 'benchmark'" },
     { name = "datasets", marker = "extra == 'examples'" },
+    { name = "huggingface-hub", marker = "extra == 'benchmark'" },
     { name = "huggingface-hub", marker = "extra == 'examples'" },
     { name = "sqlglot", specifier = ">=30.0.0,<31.0.0" },
+    { name = "torch", marker = "extra == 'benchmark'" },
     { name = "torch", marker = "extra == 'examples'" },
+    { name = "transformers", marker = "extra == 'benchmark'" },
     { name = "transformers", marker = "extra == 'examples'" },
 ]
-provides-extras = ["examples"]
+provides-extras = ["benchmark", "examples"]
 
 [package.metadata.requires-dev]
 dev = [

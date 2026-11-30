@@ -652,7 +652,7 @@ def test_validation_fk_multiref_redaction_and_error_guards() -> None:
 
 
 def test_bird_sample_fixture_end_to_end() -> None:
-    sample_path = REPO_ROOT / "examples" / "fixtures" / "bird_sample.jsonl"
+    sample_path = REPO_ROOT / "benchmark" / "fixtures" / "bird_sample.jsonl"
     raw_lines = sample_path.read_text(encoding="utf-8").splitlines()
     rows = [json.loads(line) for line in raw_lines if line]
     preds = [str(r["raw_completion"]) for r in rows]
@@ -829,7 +829,7 @@ def _load_script_module(module_name: str, path: Path) -> Any:
 
 
 def test_bird_eval_ddl_to_foreign_keys_and_sync_examples_rendering() -> None:
-    bird_eval = _load_script_module("test_bird_eval_mod", REPO_ROOT / "examples" / "bird_eval.py")
+    bird_eval = _load_script_module("test_bird_eval_mod", REPO_ROOT / "benchmark" / "bird_eval.py")
     ddl = """
     CREATE TABLE "Parent Tbl" (
         id INT PRIMARY KEY,
@@ -892,8 +892,8 @@ def test_bird_eval_ddl_to_foreign_keys_and_sync_examples_rendering() -> None:
         comps["order"] = {"f1": order_f1}
         return sync_mod.ScoredRun(
             stem=stem,
-            jsonl_path=Path(f"examples/logs/{stem}.jsonl"),
-            score_path=Path(f"examples/logs/{stem}_scores.json"),
+            jsonl_path=Path(f"benchmark/logs/{stem}.jsonl"),
+            score_path=Path(f"benchmark/logs/{stem}_scores.json"),
             model=model,
             dialect="sqlite",
             num_rows=1,

@@ -1,6 +1,6 @@
 # Reference Benchmarks (`birdsql/bird_mini_dev`)
 
-All five evaluators are exercised together in the isolated benchmark harness under [`examples/`](https://github.com/felipepenha/group-by-vibes/blob/main/examples/README.md) against **[`birdsql/bird_mini_dev`](https://huggingface.co/datasets/birdsql/bird_mini_dev)** (`sqlite`, full `500` rows: `460` challenging, `32` moderate, `8` simple across `11` databases).
+All five evaluators are exercised together in the isolated benchmark harness under [`benchmark/`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/README.md) against **[`birdsql/bird_mini_dev`](https://huggingface.co/datasets/birdsql/bird_mini_dev)** (`sqlite`, full `500` rows: `460` challenging, `32` moderate, `8` simple across `11` databases).
 
 > **Note:** ML inference dependencies (`transformers`, `torch`, `datasets`, `huggingface_hub`, `accelerate`) live strictly under `[project.optional-dependencies] examples` so the core package stays `sqlglot`-only. Offline `score` runs execute with zero ML dependencies.
 
@@ -10,11 +10,11 @@ All five evaluators are exercised together in the isolated benchmark harness und
 
 ```bash
 # Score the bundled 5-row smoke fixture with core dependencies only
-uv run python examples/bird_eval.py score \
-  --input examples/fixtures/bird_sample.jsonl
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/fixtures/bird_sample.jsonl
 ```
 
-See [`examples/README.md`](https://github.com/felipepenha/group-by-vibes/blob/main/examples/README.md) and [`examples/bird_eval.py`](https://github.com/felipepenha/group-by-vibes/blob/main/examples/bird_eval.py) for `generate` / `score` CLI flags and DDL `{table: [columns]}` + `foreign_keys` extraction details.
+See [`benchmark/README.md`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/README.md) and [`benchmark/bird_eval.py`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/bird_eval.py) for `generate` / `score` CLI flags and DDL `{table: [columns]}` + `foreign_keys` extraction details.
 
 ---
 

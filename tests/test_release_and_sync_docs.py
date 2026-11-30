@@ -32,7 +32,7 @@ def _load_script_module(name: str, path: Path) -> Any:
 
 def _scaffold_release_repo(root: Path, version: str = "0.1.0") -> None:
     (root / "src" / "group_by_vibes").mkdir(parents=True)
-    (root / "examples" / "logs").mkdir(parents=True)
+    (root / "benchmark" / "logs").mkdir(parents=True)
     (root / "docs" / "mkdocs").mkdir(parents=True)
 
     (root / "pyproject.toml").write_text(
@@ -70,7 +70,7 @@ def _scaffold_release_repo(root: Path, version: str = "0.1.0") -> None:
         f'version = 1\n\n[[package]]\nname = "group-by-vibes"\nversion = "{version}"\n',
         encoding="utf-8",
     )
-    (root / "examples" / "logs" / "bird_sample_scores.json").write_text(
+    (root / "benchmark" / "logs" / "bird_sample_scores.json").write_text(
         json.dumps({"metadata": {"group_by_vibes_version": version}}),
         encoding="utf-8",
     )
@@ -106,7 +106,7 @@ def _write_dist_artifacts(
             tf.addfile(info, io.BytesIO(data))
         if include_leaked_examples:
             data = b"{}\n"
-            info = tarfile.TarInfo(name=f"{prefix}/examples/foo.jsonl")
+            info = tarfile.TarInfo(name=f"{prefix}/benchmark/foo.jsonl")
             info.size = len(data)
             tf.addfile(info, io.BytesIO(data))
 
@@ -121,8 +121,8 @@ def _scaffold_docs_repo(root: Path) -> None:
     shutil.copy2(REPO_ROOT / "README.md", root / "README.md")
     shutil.copy2(REPO_ROOT / "mkdocs.yml", root / "mkdocs.yml")
     shutil.copytree(REPO_ROOT / "docs", root / "docs")
-    (root / "examples").mkdir(parents=True)
-    shutil.copy2(REPO_ROOT / "examples" / "README.md", root / "examples" / "README.md")
+    (root / "benchmark").mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / "benchmark" / "README.md", root / "benchmark" / "README.md")
 
 
 def test_release_parse_version_and_validation() -> None:
@@ -183,7 +183,7 @@ def test_release_bump_notes_verify_and_dist_checks(tmp_path: Path) -> None:
         'version = 1\n\n[[package]]\nname = "group-by-vibes"\nversion = "0.2.0"\n',
         encoding="utf-8",
     )
-    (tmp_path / "examples" / "logs" / "bird_sample_scores.json").write_text(
+    (tmp_path / "benchmark" / "logs" / "bird_sample_scores.json").write_text(
         json.dumps({"metadata": {"group_by_vibes_version": "0.2.0"}}),
         encoding="utf-8",
     )
@@ -195,10 +195,10 @@ def test_release_bump_notes_verify_and_dist_checks(tmp_path: Path) -> None:
     _write_dist_artifacts(tmp_path, "0.2.0", include_leaked_examples=False)
     assert release_mod.verify_release(tmp_path, target_version="0.2.0", check_dist=True) == []
 
-    # Leaking examples/ into sdist is rejected
+    # Leaking benchmark/ into sdist is rejected
     _write_dist_artifacts(tmp_path, "0.2.0", include_leaked_examples=True)
     leak_errors = release_mod.verify_release(tmp_path, target_version="0.2.0", check_dist=True)
-    assert any("examples/" in err for err in leak_errors)
+    assert any("benchmark/" in err for err in leak_errors)
 
 
 def test_sync_docs_verify_real_repo() -> None:
@@ -266,7 +266,7 @@ def test_sync_docs_detects_non_descending_sql_bleu_order(tmp_path: Path) -> None
     sync_docs_mod = _load_script_module("test_sync_docs_mod", SYNC_DOCS_SCRIPT)
     _scaffold_docs_repo(tmp_path)
 
-    examples_readme_path = tmp_path / "examples" / "README.md"
+    examples_readme_path = tmp_path / "benchmark" / "README.md"
     benchmarks_path = tmp_path / "docs" / "mkdocs" / "benchmarks.md"
     original_examples = examples_readme_path.read_text(encoding="utf-8")
     original_benchmarks = benchmarks_path.read_text(encoding="utf-8")

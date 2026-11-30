@@ -1,4 +1,4 @@
-"""Synchronize `examples/logs/` scores and `examples/README.md` with `group-by-vibes`."""
+"""Synchronize `benchmark/logs/` scores and `benchmark/README.md` with `group-by-vibes`."""
 
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ def _check_headline_sql_bleu_order(readme_text: str) -> list[str]:
             else:
                 break
         if len(table_lines) < 3:
-            errors.append("examples/README.md: incomplete table under `### Headline Comparison`.")
+            errors.append("benchmark/README.md: incomplete table under `### Headline Comparison`.")
             continue
         headers = [cell.strip().strip("`") for cell in table_lines[0].strip("|").split("|")]
         model_cols = [
@@ -128,7 +128,7 @@ def _check_headline_sql_bleu_order(readme_text: str) -> list[str]:
                 bleu_row = cells
                 break
         if bleu_row is None:
-            errors.append("examples/README.md: missing `**SQL-BLEU**` row in Headline Comparison.")
+            errors.append("benchmark/README.md: missing `**SQL-BLEU**` row in Headline Comparison.")
             continue
         pairs: list[tuple[str, float]] = []
         for col_idx, model_name in model_cols:
@@ -138,13 +138,13 @@ def _check_headline_sql_bleu_order(readme_text: str) -> list[str]:
                 pairs.append((model_name, float(bleu_row[col_idx])))
             except ValueError:
                 errors.append(
-                    f"examples/README.md: non-numeric SQL-BLEU {bleu_row[col_idx]!r} "
+                    f"benchmark/README.md: non-numeric SQL-BLEU {bleu_row[col_idx]!r} "
                     f"for `{model_name}`."
                 )
         for (m0, b0), (m1, b1) in zip(pairs, pairs[1:], strict=False):
             if b0 < b1:
                 errors.append(
-                    "examples/README.md: Headline Comparison models must be ordered descending "
+                    "benchmark/README.md: Headline Comparison models must be ordered descending "
                     f"by SQL-BLEU (`{m0}`={b0:.4f} precedes `{m1}`={b1:.4f})."
                 )
     return errors
@@ -154,13 +154,13 @@ def _repo_root() -> Path:
     here = Path(__file__).resolve()
     for candidate in here.parents:
         if (candidate / "pyproject.toml").is_file() and (
-            candidate / "examples" / "bird_eval.py"
+            candidate / "benchmark" / "bird_eval.py"
         ).is_file():
             return candidate
     cwd = Path.cwd().resolve()
     if (cwd / "pyproject.toml").is_file():
         return cwd
-    raise RuntimeError("Could not locate repository root containing `examples/bird_eval.py`.")
+    raise RuntimeError("Could not locate repository root containing `benchmark/bird_eval.py`.")
 
 
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -183,7 +183,7 @@ def _run_bird_score(
 ) -> dict[str, Any]:
     cmd = [
         sys.executable,
-        str(root / "examples" / "bird_eval.py"),
+        str(root / "benchmark" / "bird_eval.py"),
         "score",
         "--input",
         str(input_path),
@@ -259,17 +259,17 @@ def _inspect_log_file(
 
 
 def cmd_audit(root: Path) -> int:
-    """Audit exported `group_by_vibes` evaluators against `bird_eval.py` and `examples/logs/`."""
+    """Audit exported `group_by_vibes` evaluators against `bird_eval.py` and `benchmark/logs/`."""
     gbv_ver = group_by_vibes.__version__
     sqlglot_ver = importlib.metadata.version("sqlglot")
     expected = _expected_evaluators()
 
-    sample_path = root / "examples" / "fixtures" / "bird_sample.jsonl"
+    sample_path = root / "benchmark" / "fixtures" / "bird_sample.jsonl"
     sample_payload = _run_bird_score(root, sample_path)
     bird_eval_keys = sorted(_score_eval_keys(sample_payload))
     unwired = sorted(set(expected) - set(bird_eval_keys))
 
-    logs_dir = root / "examples" / "logs"
+    logs_dir = root / "benchmark" / "logs"
     jsonl_files = sorted(logs_dir.glob("*.jsonl")) if logs_dir.is_dir() else []
     log_reports = [
         _inspect_log_file(root, path, expected, gbv_ver, sqlglot_ver) for path in jsonl_files
@@ -986,12 +986,12 @@ def _update_readme_markdown(readme_path: Path, generated_block: str) -> None:
 
 
 def cmd_run(root: Path, *, update_readme: bool, include_probes: bool) -> int:
-    """Re-score fixture + logs via `bird_eval.py` and optionally update `examples/README.md`."""
-    sample_in = root / "examples" / "fixtures" / "bird_sample.jsonl"
-    sample_out = root / "examples" / "logs" / "bird_sample_scores.json"
+    """Re-score fixture + logs via `bird_eval.py` and optionally update `benchmark/README.md`."""
+    sample_in = root / "benchmark" / "fixtures" / "bird_sample.jsonl"
+    sample_out = root / "benchmark" / "logs" / "bird_sample_scores.json"
     _run_bird_score(root, sample_in, sample_out)
 
-    logs_dir = root / "examples" / "logs"
+    logs_dir = root / "benchmark" / "logs"
     jsonl_files = sorted(logs_dir.glob("*.jsonl")) if logs_dir.is_dir() else []
     runs: list[ScoredRun] = []
 
@@ -1033,9 +1033,9 @@ def cmd_run(root: Path, *, update_readme: bool, include_probes: bool) -> int:
 
     full_block = "\n\n".join(rendered_blocks)
     if update_readme:
-        _update_readme_markdown(root / "examples" / "README.md", full_block)
+        _update_readme_markdown(root / "benchmark" / "README.md", full_block)
         print(
-            f"Updated examples/README.md across {len(runs)} log run(s) "
+            f"Updated benchmark/README.md across {len(runs)} log run(s) "
             f"and {len(cohorts)} cohort(s); refreshed {sample_out.relative_to(root)}."
         )
     else:
@@ -1044,23 +1044,23 @@ def cmd_run(root: Path, *, update_readme: bool, include_probes: bool) -> int:
 
 
 def cmd_verify(root: Path, *, include_probes: bool) -> int:
-    """Verify score freshness, evaluator coverage, and `examples/README.md` hygiene."""
+    """Verify score freshness, evaluator coverage, and `benchmark/README.md` hygiene."""
     gbv_ver = group_by_vibes.__version__
     sqlglot_ver = importlib.metadata.version("sqlglot")
     expected = set(_expected_evaluators())
     errors: list[str] = []
 
-    sample_in = root / "examples" / "fixtures" / "bird_sample.jsonl"
-    sample_score = root / "examples" / "logs" / "bird_sample_scores.json"
+    sample_in = root / "benchmark" / "fixtures" / "bird_sample.jsonl"
+    sample_score = root / "benchmark" / "logs" / "bird_sample_scores.json"
     score_targets: list[tuple[Path, Path]] = [(sample_in, sample_score)]
 
-    logs_dir = root / "examples" / "logs"
+    logs_dir = root / "benchmark" / "logs"
     for jsonl_path in sorted(logs_dir.glob("*.jsonl")) if logs_dir.is_dir() else []:
         if jsonl_path.stem.endswith("_probe") and not include_probes:
             continue
         score_targets.append((jsonl_path, jsonl_path.with_name(f"{jsonl_path.stem}_scores.json")))
 
-    readme_path = root / "examples" / "README.md"
+    readme_path = root / "benchmark" / "README.md"
     readme = readme_path.read_text(encoding="utf-8")
 
     for jsonl_path, score_path in score_targets:
@@ -1087,21 +1087,21 @@ def cmd_verify(root: Path, *, include_probes: bool) -> int:
         if missing:
             errors.append(f"{rel_score}: missing evaluators {missing}")
         if rel_score not in readme:
-            errors.append(f"examples/README.md missing reference to {rel_score}")
+            errors.append(f"benchmark/README.md missing reference to {rel_score}")
 
     if gbv_ver not in readme:
-        errors.append(f"examples/README.md missing group_by_vibes version {gbv_ver!r}")
+        errors.append(f"benchmark/README.md missing group_by_vibes version {gbv_ver!r}")
     if sqlglot_ver not in readme:
-        errors.append(f"examples/README.md missing sqlglot version {sqlglot_ver!r}")
+        errors.append(f"benchmark/README.md missing sqlglot version {sqlglot_ver!r}")
 
     for term in FORBIDDEN_README_SUBSTRINGS:
         if term in readme:
-            errors.append(f"examples/README.md contains forbidden substring: {term!r}")
+            errors.append(f"benchmark/README.md contains forbidden substring: {term!r}")
     if "llmsql" in readme.lower():
-        errors.append("examples/README.md contains forbidden `llmsql` reference")
+        errors.append("benchmark/README.md contains forbidden `llmsql` reference")
     banned_hits = BANNED_WORD_RE.findall(readme)
     if banned_hits:
-        errors.append(f"examples/README.md contains banned words: {sorted(set(banned_hits))}")
+        errors.append(f"benchmark/README.md contains banned words: {sorted(set(banned_hits))}")
     errors.extend(_check_headline_sql_bleu_order(readme))
 
     if errors:
@@ -1118,16 +1118,16 @@ def cmd_verify(root: Path, *, include_probes: bool) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Synchronize examples/logs scores and examples/README.md with group-by-vibes."
+        description="Synchronize benchmark/logs scores and benchmark/README.md with group-by-vibes."
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("audit", help="Audit exported evaluators vs bird_eval.py and log files.")
 
-    run_p = sub.add_parser("run", help="Re-score logs and render or update examples/README.md.")
+    run_p = sub.add_parser("run", help="Re-score logs and render or update benchmark/README.md.")
     run_p.add_argument(
         "--update-readme",
         action="store_true",
-        help="Write rendered comparative report sections back into examples/README.md.",
+        help="Write rendered comparative report sections back into benchmark/README.md.",
     )
     run_p.add_argument(
         "--include-probes",

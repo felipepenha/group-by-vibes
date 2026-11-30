@@ -17,7 +17,7 @@ body:
         - ValidSqlRate
         - WildcardDetector
         - Extraction / Canonicalization / Parser
-        - Examples / CLI (examples/bird_eval.py)
+        - Examples / CLI (benchmark/bird_eval.py)
         - Packaging / Typing
         - Other
     validations:

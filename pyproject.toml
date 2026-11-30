@@ -51,6 +51,13 @@ Issues = "https://github.com/felipepenha/group-by-vibes/issues"
 Changelog = "https://github.com/felipepenha/group-by-vibes/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
+benchmark = [
+    "datasets",
+    "huggingface_hub",
+    "transformers",
+    "torch",
+    "accelerate",
+]
 examples = [
     "datasets",
     "huggingface_hub",

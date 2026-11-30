@@ -18,7 +18,7 @@ Following the same adaptation principle established by `SqlBleu` (which adapts C
 
 1.  **`sqlglot` AST decomposition instead of `taoyds/spider/process_sql.py` + `nltk`:**
     *   *Why:* `group-by-vibes` maintains `sqlglot` as its sole core runtime dependency (`pyproject.toml`), supports offline execution without runtime data downloads, and evaluates any dialect resolved by `sqlglot.Dialect.get_or_raise`. `taoyds/spider/process_sql.py` pulls `nltk.word_tokenize` (requiring `nltk` and runtime `punkt`/`punkt_tab` downloads), has no dialect awareness, and rejects `INNER`/`LEFT` joins, implicit table aliases, `SELECT` column `AS` aliases, `IS NULL`, `<>`, and quoted identifiers.
-    *   *Measured evidence on this repository:* Across the 500 SQLite gold queries in `examples/logs/bird_qwen_3b.jsonl`, `process_sql.py` fails on >90% of queries. Even if parsed with `sqlglot`, lowering into Spider's flat dict AST fails on **376/500 (75.2%)** of `bird_mini_dev` gold queries because Spider's dict schema has no slots for scalar/cast functions (`CAST`, `ROUND`, `IF`/`IIF`, `SUBSTR`, `COALESCE`: 324/500), CTEs (`WITH`: 150/500), `CASE WHEN` (111/500), nested or literal arithmetic such as `1.0 * a / b` (111/500), or window functions (25/500). By contrast, `group_by_vibes.parser.parse_sql` parses **500/500 (100.0%)** of `bird_mini_dev` gold queries (498 `Select`, 2 `Union`) and **500/500 (100.0%)** in `examples/logs/bird_finer_sql_3b.jsonl`. Operating directly on `sqlglot` ASTs gives full coverage across `bird_mini_dev` and multi-dialect enterprise SQL.
+    *   *Measured evidence on this repository:* Across the 500 SQLite gold queries in `benchmark/logs/bird_qwen_3b.jsonl`, `process_sql.py` fails on >90% of queries. Even if parsed with `sqlglot`, lowering into Spider's flat dict AST fails on **376/500 (75.2%)** of `bird_mini_dev` gold queries because Spider's dict schema has no slots for scalar/cast functions (`CAST`, `ROUND`, `IF`/`IIF`, `SUBSTR`, `COALESCE`: 324/500), CTEs (`WITH`: 150/500), `CASE WHEN` (111/500), nested or literal arithmetic such as `1.0 * a / b` (111/500), or window functions (25/500). By contrast, `group_by_vibes.parser.parse_sql` parses **500/500 (100.0%)** of `bird_mini_dev` gold queries (498 `Select`, 2 `Union`) and **500/500 (100.0%)** in `benchmark/logs/bird_finer_sql_3b.jsonl`. Operating directly on `sqlglot` ASTs gives full coverage across `bird_mini_dev` and multi-dialect enterprise SQL.
 2.  **Fixing verified defects in `taoyds/spider/evaluation.py` while retaining Spider's scoring method:**
     *   *Why:* Line-by-line auditing of `taoyds/spider/evaluation.py` identified two scoring-math defects affecting Component Matching, one hardness-bucketing defect affecting both metrics, and two runtime safety defects:
         *   **Zero-match corpus `f1 = 1` (`evaluation.py:594-609`, Component Matching only):** Assigns corpus `f1 = 1` whenever `acc == 0` and `rec == 0`, even when `acc_count > 0` or `rec_count > 0` (meaning every predicted or gold component failed to match).
@@ -49,7 +49,7 @@ AI Engineers evaluating Text2SQL LLMs with `group-by-vibes` `v0.0.1` and existin
 *   **Zero New Core Dependencies & 100% `bird_mini_dev` Gold Coverage:** Keep `sqlglot>=30.0.0,<31.0.0` as the sole runtime dependency (no `nltk`, no `sqlparse`, no runtime downloads), accept every dialect supported by `sqlglot.Dialect.get_or_raise`, and parse and decompose 100% of `bird_mini_dev` gold queries (500/500 in SQLite logs) including CTEs (`WITH`), `CASE WHEN`, scalar/cast functions, window functions, and nested arithmetic.
 *   **Yu et al. (2018) Method Adaptation with Fixed Upstream Defects:** Preserve exact-set clause matching, hardness stratification (`easy`, `medium`, `hard`, `extra`, `all`), and per-component precision/recall/F1 reporting while fixing all five verified defects in `taoyds/spider/evaluation.py` (zero-match corpus F1, `eval_and_or` swapped denominators, `eval_sel` in-place mutation, `FROM` subquery sort crash, and `count_others` hardness bug) and documenting every intentional divergence clearly.
 *   **Spider Value-Blind Defaults with Auditable Opt-In Strict Flags:** Default to Spider's structural matching semantics (ignoring literal values, `DISTINCT`, `LIMIT` counts, and `JOIN ... ON` predicates) and expose explicit opt-in constructor flags to enforce strict matching on each, recording the active flag configuration in every `compute()` output `dict`.
-*   **Parity, Regression, and Reference Benchmark Integration:** Validate alignment against `taoyds/spider/evaluation.py` on non-buggy Spider-subset test cases, add explicit regression tests for every fixed upstream bug and modern SQL construct, and wire both metrics into `examples/bird_eval.py` for full offline re-scoring of `examples/logs/` without compromising core packaging isolation.
+*   **Parity, Regression, and Reference Benchmark Integration:** Validate alignment against `taoyds/spider/evaluation.py` on non-buggy Spider-subset test cases, add explicit regression tests for every fixed upstream bug and modern SQL construct, and wire both metrics into `benchmark/bird_eval.py` for full offline re-scoring of `benchmark/logs/` without compromising core packaging isolation.
 
 ## Non-Goals
 
@@ -79,10 +79,10 @@ None — all architectural questions have been resolved and incorporated into th
 *   **When:** The engineer runs `add()` / `add_batch()` and calls `compute()`, either with Spider value-blind defaults (for structural skeleton comparison) or with opt-in strict flags enabled (to require matching literal values, `DISTINCT`, `LIMIT` counts, and `JOIN ... ON` predicates).
 *   **Then:** `ExactMatching` evaluates all components and table/clause structure using the shared AST engine, returns overall and hardness-stratified exact-match accuracy plus active mode flags and optional `per_example` flags (`include_per_example=True`), and resets state after `compute()`.
 
-### CUJ 3: Re-Score Full `bird_mini_dev` Model Logs Offline (`examples/bird_eval.py`)
+### CUJ 3: Re-Score Full `bird_mini_dev` Model Logs Offline (`benchmark/bird_eval.py`)
 
-*   **Given:** An AI Engineer runs offline evaluation on existing 500-row `bird_mini_dev` JSONL logs (`examples/logs/bird_qwen_3b.jsonl`, `bird_xiyansql_3b.jsonl`, `bird_finer_sql_3b.jsonl`) using core `group-by-vibes` only (no ML packages, no `nltk`).
-*   **When:** `examples/bird_eval.py score` passes extracted predictions and golden SQL through `SqlBleu`, `ValidSqlRate`, `WildcardDetector`, `ComponentMatching`, and `ExactMatching`.
+*   **Given:** An AI Engineer runs offline evaluation on existing 500-row `bird_mini_dev` JSONL logs (`benchmark/logs/bird_qwen_3b.jsonl`, `bird_xiyansql_3b.jsonl`, `bird_finer_sql_3b.jsonl`) using core `group-by-vibes` only (no ML packages, no `nltk`).
+*   **When:** `benchmark/bird_eval.py score` passes extracted predictions and golden SQL through `SqlBleu`, `ValidSqlRate`, `WildcardDetector`, `ComponentMatching`, and `ExactMatching`.
 *   **Then:** All 500 `bird_mini_dev` gold queries parse and decompose deterministically across both new metrics (100% gold coverage, compared to <25% under Spider's dict schema), producing reproducible comparative scores with zero extra core dependencies.
 
 ## Technical Plan (Architecture)
@@ -381,10 +381,10 @@ def load(name: Literal["exact_matching"], **kwargs: Any) -> ExactMatching: ...
 | `skip_unparseable_predictions` | `bool` | Active unparseable-prediction policy (`False` by default). |
 | `per_example` | `list[dict[str, Any] \| None]` | *(Only when `include_per_example=True`)* `None` if skipped; else `{"exact_match": int, "hardness": str, "prediction_parsed": bool, "schema_applied": bool, "foreign_keys_applied": bool}`. Raw SQL and literal values omitted. |
 
-### Reference Benchmark Integration (`examples/bird_eval.py`)
+### Reference Benchmark Integration (`benchmark/bird_eval.py`)
 
-*   Extend `_ddl_to_schema_dict` (or add sibling `_ddl_to_foreign_keys`) in `examples/bird_eval.py` to extract `exp.ForeignKey` pairs from the already-downloaded `baseline_inference/schemas/<dialect>.json` DDL (yielding 104 FK pairs across all 11 SQLite databases in `bird_mini_dev`) and store `foreign_keys` in newly generated JSONL logs.
-*   Wire `compute_component_matching` and `compute_exact_matching` into `examples/bird_eval.py score`, passing `schemas=[row["schema"] ...]` and `foreign_keys=[row.get("foreign_keys") ...]` (falling back gracefully to `None` on existing v0.0.1 logs that predate `foreign_keys`), while keeping `examples/` strictly isolated from `src/group_by_vibes/`.
+*   Extend `_ddl_to_schema_dict` (or add sibling `_ddl_to_foreign_keys`) in `benchmark/bird_eval.py` to extract `exp.ForeignKey` pairs from the already-downloaded `baseline_inference/schemas/<dialect>.json` DDL (yielding 104 FK pairs across all 11 SQLite databases in `bird_mini_dev`) and store `foreign_keys` in newly generated JSONL logs.
+*   Wire `compute_component_matching` and `compute_exact_matching` into `benchmark/bird_eval.py score`, passing `schemas=[row["schema"] ...]` and `foreign_keys=[row.get("foreign_keys") ...]` (falling back gracefully to `None` on existing v0.0.1 logs that predate `foreign_keys`), while keeping `benchmark/` strictly isolated from `src/group_by_vibes/`.
 
 ## Alternatives Considered
 
@@ -461,7 +461,7 @@ def load(name: Literal["exact_matching"], **kwargs: Any) -> ExactMatching: ...
 *   [Yu et al. (2018), *Spider: A Large-Scale Human-Labeled Dataset for Complex and Cross-Domain Semantic Parsing and Text-to-SQL Task* (arXiv:1809.08887)](https://arxiv.org/abs/1809.08887)
 *   Official Spider reference evaluator: [`taoyds/spider`](https://github.com/taoyds/spider) (`evaluation.py`, `process_sql.py`, Apache-2.0) and [`taoyds/test-suite-sql-eval`](https://github.com/taoyds/test-suite-sql-eval)
 *   Existing package architecture design: [group_by_vibes.md](./group_by_vibes.md)
-*   External benchmark runner: [bird_eval.py](../../examples/bird_eval.py)
+*   External benchmark runner: [bird_eval.py](../../benchmark/bird_eval.py)
 
 ## Future Improvements
 
@@ -478,7 +478,7 @@ def load(name: Literal["exact_matching"], **kwargs: Any) -> ExactMatching: ...
 1.  **Phase 1 — Shared AST Matching Engine:** Create `src/group_by_vibes/matching.py` implementing query-AST validation, two-layer identifier normalization, eager `foreign_keys` validation and union-find `kmap` construction, shared `coerce_reference_group`, scope-aware alias/schema resolution, wave-by-wave CTE alpha-renaming, mode-flag normalization (`ignore_values`, `ignore_distinct`, `include_limit_value`, `include_join_conditions`), non-literal-LHS predicate canonicalization, 12-component clause decomposition, corrected hardness bucketing, binary exact-set comparison, multi-reference winner selection, and corrected corpus F1 aggregation. *Checkpoint:* `uv run ruff check src/group_by_vibes/matching.py && uv run mypy src/group_by_vibes/ && uv run pytest` exits `0`.
 2.  **Phase 2 — Public Evaluators & Exports:** Create `src/group_by_vibes/component_matching.py` and `src/group_by_vibes/exact_matching.py`, then update `src/group_by_vibes/__init__.py` (`__all__`, typed `@overload`s, and widened concrete `load()` signature/dispatch). *Checkpoint:* `uv run ruff check src/group_by_vibes/ && uv run mypy src/group_by_vibes/ && uv run pytest` exits `0`.
 3.  **Phase 3 — Unit, Spider-Parity, Bug-Regression & Isolation Tests:** Create `tests/test_matching_and_evaluators.py` and update `tests/test_packaging_isolation.py` (including `"nltk"` and `"sqlparse"` in forbidden imports). *Checkpoint:* `uv run pytest -v --cov=group_by_vibes --cov-branch` passes with `>= 90%` line and `>= 85%` branch coverage on `src/group_by_vibes/` (inspected in the `pytest-cov` report).
-4.  **Phase 4 — Reference Benchmark, Sync Script, Docs & CI:** Update `examples/bird_eval.py` (top-level imports, DDL FK extraction, scoring integration), `.agents/skills/sync-examples/scripts/sync_examples.py` (report formatting for `component_matching` and `exact_matching`), regenerate the four score JSON artifacts and comparative tables in `examples/README.md`, update static prose in `examples/README.md` (lines 44, 71, 75, and `### Key Comparative Takeaways`), and update `README.md`, `CHANGELOG.md`, and `.github/workflows/ci.yml`. *Checkpoint:* `sync_examples.py audit`, `sync_examples.py verify`, explicit 500/500 gold-coverage JSON assertion, `ruff`, `mypy`, `pytest`, and isolated wheel build checks all exit `0`.
+4.  **Phase 4 — Reference Benchmark, Sync Script, Docs & CI:** Update `benchmark/bird_eval.py` (top-level imports, DDL FK extraction, scoring integration), `.agents/skills/sync-benchmark/scripts/sync_examples.py` (report formatting for `component_matching` and `exact_matching`), regenerate the four score JSON artifacts and comparative tables in `benchmark/README.md`, update static prose in `benchmark/README.md` (lines 44, 71, 75, and `### Key Comparative Takeaways`), and update `README.md`, `CHANGELOG.md`, and `.github/workflows/ci.yml`. *Checkpoint:* `sync_examples.py audit`, `sync_examples.py verify`, explicit 500/500 gold-coverage JSON assertion, `ruff`, `mypy`, `pytest`, and isolated wheel build checks all exit `0`.
 
 ### Target Files to Create/Modify
 
@@ -538,7 +538,7 @@ def load(name: Literal["exact_matching"], **kwargs: Any) -> ExactMatching: ...
     *   Multi-dialect SQL constructs (`PostgreSQL`, `SQLite`, `MySQL`, `Snowflake`, `BigQuery`): two-layer identifier normalization (SQLite quoted vs. backticked case preservation, Snowflake unquoted uppercase lookup vs. lowercase AST, BigQuery table vs. column casing), non-literal-LHS orientation (`'S' = s.rtype` vs. `s.rtype = 'S'`, `10 < age` vs. `age > 10`, `WHERE a = 1` vs. `WHERE b = 2` non-collision on `where(no OP)`), wave-by-wave CTE alpha-renaming (`WITH a` vs. `WITH b`, multi-wave dependencies, CTE column aliases), `CASE WHEN`, `CAST` type-param exemption, `COUNT(1)` vs. `COUNT(*)`, `ROUND`/`COALESCE`/`SUBSTR`, window functions (`OVER`) with frame-bound exemption, nested/literal arithmetic (`1.0 * a / b`), `INNER`/`LEFT` joins, `<>` vs. `!=`, `SELECT` alias preservation in `ORDER BY` under `schema=None`, self-joins, and order-insensitive nested `WHERE` subqueries.
     *   All five mode flags (`ignore_values`, `ignore_distinct`, `include_limit_value`, `include_join_conditions`, `skip_unparseable_predictions`) and verification that active flag values are recorded in `compute()` output.
     *   Optional `schema` qualification, optional `foreign_keys` (`[]` accepted; 1-part/3-part rejected; transitive union-find collapse), AST-only fallback when omitted, conditional non-`str` `prediction` handling (`TypeError` vs. `extractor` unparseable), eager validation errors on malformed `schema`/`foreign_keys`/batch length mismatches, multi-reference `str | Sequence[str]` deterministic tie-breaking and hardness selection, zero-valid-reference skipping, non-query DDL/DML rejection, `RecursionError` handling, `per_example` `(1, 1, 1)` inactive-component values and SQL/literal redaction, empty `compute()` `ValueError`, and post-`compute()` reset.
-    *   End-to-end fixture test over [bird_sample.jsonl](../../examples/fixtures/bird_sample.jsonl) verifying 5/5 gold query decomposition (including literal arithmetic and `'S' = s.rtype` in row 0, and CTE in row 2), plus targeted unit tests for `examples/bird_eval.py`'s `_ddl_to_foreign_keys` (table-level, inline column `REFERENCES`, composite FKs, omitted target column lists, quoted identifiers with spaces) and `sync_examples.py`'s `_render_component_matching_section` / `None`-safe rendering.
+    *   End-to-end fixture test over [bird_sample.jsonl](../../benchmark/fixtures/bird_sample.jsonl) verifying 5/5 gold query decomposition (including literal arithmetic and `'S' = s.rtype` in row 0, and CTE in row 2), plus targeted unit tests for `benchmark/bird_eval.py`'s `_ddl_to_foreign_keys` (table-level, inline column `REFERENCES`, composite FKs, omitted target column lists, quoted identifiers with spaces) and `sync_examples.py`'s `_render_component_matching_section` / `None`-safe rendering.
 *   **Rationale:** Verifies scoring logic, Spider-subset parity, upstream defect regressions, dialect coverage, helper parsing/rendering, and API invariants across both evaluators and `matching.py`.
 
 #### 6. [test_packaging_isolation.py](../../tests/test_packaging_isolation.py) `(Modify)`
@@ -547,7 +547,7 @@ def load(name: Literal["exact_matching"], **kwargs: Any) -> ExactMatching: ...
 *   **Proposed Changes:** Add `"nltk"` and `"sqlparse"` to the forbidden `sys.modules` set in the fresh-process isolation check and invoke `compute_component_matching` and `compute_exact_matching` inside that subprocess script. Add `load("component_matching")` / `load("exact_matching")` assertions, `max_query_chars`/`max_input_chars` `ValueError` checks, empty/argument `compute()` guards, and `ThreadPoolExecutor` stateless concurrency checks for both new evaluators.
 *   **Rationale:** Guards the `sqlglot`-only zero-download core invariant and thread-safe stateless contract.
 
-#### 7. [bird_eval.py](../../examples/bird_eval.py) `(Modify)`
+#### 7. [bird_eval.py](../../benchmark/bird_eval.py) `(Modify)`
 
 *   **Type / Scope:** Isolated external reference benchmark CLI.
 *   **Proposed Changes:**
@@ -556,7 +556,7 @@ def load(name: Literal["exact_matching"], **kwargs: Any) -> ExactMatching: ...
     *   In `run_score`, convert `[row.get("foreign_keys") for row in rows]` (converting each non-`None` `[a, b]` list to `(a, b)` tuple, passing `None` when absent on older logs), call `compute_component_matching` and `compute_exact_matching` with `schemas=schemas`, `foreign_keys=foreign_keys_arg`, `dialect=dialect`, `extractor=extract_fenced_or_last_sql`, `include_per_example=True` (using default Spider value-blind flags), emit top-level `"component_matching"` and `"exact_matching"` sections, and add `"exact_match"` and `"exact_match_count"` to each `by_difficulty[diff]` dict (computed via `compute_exact_matching` over that slice with `extractor=extract_fenced_or_last_sql`). Keep zero ML imports inside `run_score`.
 *   **Rationale:** Satisfies `sync_examples.py audit` (every exported `compute_*` evaluator wired into `bird_eval.py`) and enables offline full-split scoring of `bird_mini_dev`.
 
-#### 8. [sync_examples.py](../../.agents/skills/sync-examples/scripts/sync_examples.py) `(Modify)`
+#### 8. [sync_examples.py](../../.agents/skills/sync-benchmark/scripts/sync_examples.py) `(Modify)`
 
 *   **Type / Scope:** Benchmark report synchronization and CI verification script.
 *   **Proposed Changes:**
@@ -566,10 +566,10 @@ def load(name: Literal["exact_matching"], **kwargs: Any) -> ExactMatching: ...
     *   Add `_render_component_matching_section(runs, delta_tag)` inserted in `_render_cohort_report` immediately after `_render_headline_section` with heading `### Component Matching F1`, columns `["Component", *model_headers]` (+ `Delta ({delta_tag})` on 2-run cohorts), iterating the 12 `COMPONENT_TYPES` keys and keeping only keys where at least one run has `f1 is not None`, formatting cells as `` `0.XXX` `` (or `` `N/A` `` when `None`) and 2-run deltas via `_fmt_delta_float(..., 3)` (or `""` when either is `None`). Keep `FORBIDDEN_README_SUBSTRINGS` and `BANNED_PROMO_WORDS` checks intact.
 *   **Rationale:** Prevents scalar-only fallback rows (which omit nested `components` and `by_hardness` tables) and keeps `.github/workflows/ci.yml`'s `sync_examples.py verify` check passing.
 
-#### 9. [bird_sample_scores.json](../../examples/logs/bird_sample_scores.json), `examples/logs/bird_qwen_3b_scores.json`, `examples/logs/bird_xiyansql_3b_scores.json`, `examples/logs/bird_finer_sql_3b_scores.json`, and [examples/README.md](../../examples/README.md) `(Modify — Generated & Refreshed)`
+#### 9. [bird_sample_scores.json](../../benchmark/logs/bird_sample_scores.json), `benchmark/logs/bird_qwen_3b_scores.json`, `benchmark/logs/bird_xiyansql_3b_scores.json`, `benchmark/logs/bird_finer_sql_3b_scores.json`, and [benchmark/README.md](../../benchmark/README.md) `(Modify — Generated & Refreshed)`
 
 *   **Type / Scope:** Exact four benchmark score JSON files and comparative benchmark report.
-*   **Proposed Changes:** Run `uv run python .agents/skills/sync-examples/scripts/sync_examples.py run --update-readme` to regenerate all four score JSON files and auto-generated Markdown tables with `component_matching` and `exact_matching`. Then update static prose in `examples/README.md` outside `_update_readme_markdown`'s replacement range—Line 44 (`**Schema Mapping:**` noting `foreign_keys` DDL extraction alongside `{table: [columns]}`), Line 71 (`### 2. Offline Re-Scoring` adding `ComponentMatching` and `ExactMatching`), Line 75 (`## Saved JSONL Schema` adding `foreign_keys`), and `### Key Comparative Takeaways`—while preserving all report hygiene rules.
+*   **Proposed Changes:** Run `uv run python .agents/skills/sync-benchmark/scripts/sync_examples.py run --update-readme` to regenerate all four score JSON files and auto-generated Markdown tables with `component_matching` and `exact_matching`. Then update static prose in `benchmark/README.md` outside `_update_readme_markdown`'s replacement range—Line 44 (`**Schema Mapping:**` noting `foreign_keys` DDL extraction alongside `{table: [columns]}`), Line 71 (`### 2. Offline Re-Scoring` adding `ComponentMatching` and `ExactMatching`), Line 75 (`## Saved JSONL Schema` adding `foreign_keys`), and `### Key Comparative Takeaways`—while preserving all report hygiene rules.
 *   **Rationale:** Keeps checked-in example score files, comparative tables, and static benchmark documentation synchronized with the package's exported evaluators for CI verification.
 
 #### 10. [README.md](../../README.md) `(Modify)`
@@ -581,7 +581,7 @@ def load(name: Literal["exact_matching"], **kwargs: Any) -> ExactMatching: ...
 #### 11. [CHANGELOG.md](../../CHANGELOG.md) `(Modify)`
 
 *   **Type / Scope:** Release notes.
-*   **Proposed Changes:** Add `ComponentMatching`, `ExactMatching`, shared AST matching engine, DDL foreign-key extraction in `examples/bird_eval.py`, and `sync-examples` reporting updates under `## [Unreleased]`.
+*   **Proposed Changes:** Add `ComponentMatching`, `ExactMatching`, shared AST matching engine, DDL foreign-key extraction in `benchmark/bird_eval.py`, and `sync-examples` reporting updates under `## [Unreleased]`.
 *   **Rationale:** Tracks post-`v0.0.1` additions under Keep a Changelog format.
 
 #### 12. [ci.yml](../../.github/workflows/ci.yml) `(Modify)`
@@ -594,13 +594,13 @@ def load(name: Literal["exact_matching"], **kwargs: Any) -> ExactMatching: ...
 
 *   **Unit, Parity & Regression Tests:** `uv run pytest -v --cov=group_by_vibes --cov-branch` exits `0` across all suites including `tests/test_matching_and_evaluators.py` and `tests/test_packaging_isolation.py`.
 *   **Test Coverage Requirement:** `>= 90%` line coverage and `>= 85%` branch coverage on `src/group_by_vibes/` (to be inspected in the `pytest-cov` report across `src/group_by_vibes/` and individually on `matching.py`, `component_matching.py`, and `exact_matching.py`, as `pyproject.toml` defines no `fail_under` threshold).
-*   **Static Analysis & Linting:** `uv run ruff check src/ tests/ examples/ .agents/skills/sync-examples/scripts/` exits `0`, and `uv run mypy src/group_by_vibes/` (`strict = true`) exits `0`.
+*   **Static Analysis & Linting:** `uv run ruff check src/ tests/ benchmark/ .agents/skills/sync-benchmark/scripts/` exits `0`, and `uv run mypy src/group_by_vibes/` (`strict = true`) exits `0`.
 *   **Compilation / Packaging & Dependency Isolation:** `uv build`, inspect built wheel `METADATA` via `zipfile` to confirm `Requires-Dist` lists only `sqlglot>=30.0.0,<31.0.0` (zero `nltk` or `sqlparse`), and run the isolated wheel smoke test.
 *   **E2E Benchmark, Sync & Gold-Coverage Verification:**
-    *   `uv run python examples/bird_eval.py score --input examples/fixtures/bird_sample.jsonl > /dev/null` exits `0`.
-    *   `uv run python .agents/skills/sync-examples/scripts/sync_examples.py audit` exits `0` (`unwired_evaluators == []`).
-    *   `uv run python .agents/skills/sync-examples/scripts/sync_examples.py verify` exits `0` (confirming report freshness, evaluator wiring, and `examples/README.md` hygiene).
-    *   Explicit JSON coverage check via `uv run python -c` asserting `reference_parse_success_rate == 1.0` and `scored_count == 500` for both `component_matching` and `exact_matching` across `examples/logs/bird_qwen_3b_scores.json`, `examples/logs/bird_xiyansql_3b_scores.json`, and `examples/logs/bird_finer_sql_3b_scores.json`.
+    *   `uv run python benchmark/bird_eval.py score --input benchmark/fixtures/bird_sample.jsonl > /dev/null` exits `0`.
+    *   `uv run python .agents/skills/sync-benchmark/scripts/sync_examples.py audit` exits `0` (`unwired_evaluators == []`).
+    *   `uv run python .agents/skills/sync-benchmark/scripts/sync_examples.py verify` exits `0` (confirming report freshness, evaluator wiring, and `benchmark/README.md` hygiene).
+    *   Explicit JSON coverage check via `uv run python -c` asserting `reference_parse_success_rate == 1.0` and `scored_count == 500` for both `component_matching` and `exact_matching` across `benchmark/logs/bird_qwen_3b_scores.json`, `benchmark/logs/bird_xiyansql_3b_scores.json`, and `benchmark/logs/bird_finer_sql_3b_scores.json`.
 
 --------------------------------------------------------------------------------
 

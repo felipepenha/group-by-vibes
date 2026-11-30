@@ -57,7 +57,7 @@ class EvaluatorDocTarget:
 
 @dataclass(frozen=True)
 class ExampleReportTables:
-    """Parsed summary metadata and tables from `examples/README.md`."""
+    """Parsed summary metadata and tables from `benchmark/README.md`."""
 
     extractor: str
     gbv_version: str
@@ -179,7 +179,7 @@ def _with_left_aligned_first_col(align_row: str) -> str:
 
 
 def parse_example_report_tables(examples_readme_text: str) -> ExampleReportTables:
-    """Parse primary comparative report metadata and tables from `examples/README.md`."""
+    """Parse primary comparative report metadata and tables from `benchmark/README.md`."""
     report_match = re.search(
         r"^## Comparative Evaluation Report\b",
         examples_readme_text,
@@ -187,7 +187,7 @@ def parse_example_report_tables(examples_readme_text: str) -> ExampleReportTable
     )
     if not report_match:
         raise ValueError(
-            "Missing `## Comparative Evaluation Report` section in `examples/README.md`."
+            "Missing `## Comparative Evaluation Report` section in `benchmark/README.md`."
         )
     section = examples_readme_text[report_match.start() :]
     next_h2 = re.search(r"^## ", section[3:], flags=re.MULTILINE)
@@ -211,7 +211,7 @@ def parse_example_report_tables(examples_readme_text: str) -> ExampleReportTable
     missing_metrics = [m for m in CURATED_HEADLINE_METRICS if m not in row_by_metric]
     if missing_metrics:
         raise ValueError(
-            f"Missing curated headline rows in `examples/README.md`: {', '.join(missing_metrics)}."
+            f"Missing curated headline rows in `benchmark/README.md`: {', '.join(missing_metrics)}."
         )
     headline_table = "\n".join(
         [headline_header, headline_align, *(row_by_metric[m] for m in CURATED_HEADLINE_METRICS)]
@@ -273,7 +273,7 @@ def _check_sql_bleu_ordering(
             model_bleus.append((model_name, float(bleu_cells[col_idx])))
         except ValueError:
             issues.append(
-                f"examples/README.md: non-numeric SQL-BLEU {bleu_cells[col_idx]!r} "
+                f"benchmark/README.md: non-numeric SQL-BLEU {bleu_cells[col_idx]!r} "
                 f"for `{model_name}`."
             )
             return issues
@@ -281,7 +281,7 @@ def _check_sql_bleu_ordering(
     for (m0, b0), (m1, b1) in zip(model_bleus, model_bleus[1:], strict=False):
         if b0 < b1:
             issues.append(
-                "examples/README.md: Headline Comparison models must be ordered descending "
+                "benchmark/README.md: Headline Comparison models must be ordered descending "
                 f"by SQL-BLEU (`{m0}`={b0:.4f} precedes `{m1}`={b1:.4f})."
             )
 
@@ -295,7 +295,7 @@ def _check_sql_bleu_ordering(
     )
     expected_logs: list[str] = []
     if reports_match:
-        stems = re.findall(r"`examples/logs/([^`]+)_scores\.json`", reports_match.group(1))
+        stems = re.findall(r"`benchmark/logs/([^`]+)_scores\.json`", reports_match.group(1))
         expected_logs = [f"{stem}.jsonl" for stem in stems]
     expected_log_set = set(expected_logs)
 
@@ -310,19 +310,19 @@ def _check_sql_bleu_ordering(
         ]
         if found_models != expected_models:
             issues.append(
-                "examples/README.md: `### 1. Generate Model Outputs` `--model` order "
+                "benchmark/README.md: `### 1. Generate Model Outputs` `--model` order "
                 f"{found_models} does not match descending SQL-BLEU order {expected_models}."
             )
 
     if gen_section and expected_logs:
         found_tails = [
             f
-            for f in re.findall(r"tail\s+-f\s+examples/logs/([^\s`]+\.jsonl)", gen_section)
+            for f in re.findall(r"tail\s+-f\s+benchmark/logs/([^\s`]+\.jsonl)", gen_section)
             if f in expected_log_set
         ]
         if found_tails != expected_logs:
             issues.append(
-                "examples/README.md: `### 1. Generate Model Outputs` `tail -f` order "
+                "benchmark/README.md: `### 1. Generate Model Outputs` `tail -f` order "
                 f"{found_tails} does not match descending SQL-BLEU order {expected_logs}."
             )
 
@@ -332,12 +332,12 @@ def _check_sql_bleu_ordering(
     if score_section and expected_logs:
         found_inputs = [
             f
-            for f in re.findall(r"--input\s+examples/logs/([^\s\\`]+\.jsonl)", score_section)
+            for f in re.findall(r"--input\s+benchmark/logs/([^\s\\`]+\.jsonl)", score_section)
             if f in expected_log_set
         ]
         if found_inputs != expected_logs:
             issues.append(
-                "examples/README.md: `### 2. Offline Re-Scoring` `--input` order "
+                "benchmark/README.md: `### 2. Offline Re-Scoring` `--input` order "
                 f"{found_inputs} does not match descending SQL-BLEU order {expected_logs}."
             )
 
@@ -460,7 +460,7 @@ def collect_issues(repo_root: Path, *, check_snippets: bool = True) -> AuditSumm
     pyproject_path = repo_root / "pyproject.toml"
     mkdocs_yml_path = repo_root / "mkdocs.yml"
     docs_dir = repo_root / "docs" / "mkdocs"
-    examples_readme_path = repo_root / "examples" / "README.md"
+    examples_readme_path = repo_root / "benchmark" / "README.md"
     benchmarks_path = docs_dir / "benchmarks.md"
 
     readme_text = readme_path.read_text(encoding="utf-8")
@@ -534,28 +534,28 @@ def collect_issues(repo_root: Path, *, check_snippets: bool = True) -> AuditSumm
         benchmarks_text = benchmarks_path.read_text(encoding="utf-8")
         if pyproject_ver and parsed_report.gbv_version != pyproject_ver:
             issues.append(
-                f"examples/README.md: version `{parsed_report.gbv_version}` != "
+                f"benchmark/README.md: version `{parsed_report.gbv_version}` != "
                 f"`pyproject.toml` version `{pyproject_ver}` (run sync-examples first)."
             )
         if parsed_report.gbv_version != group_by_vibes.__version__:
             issues.append(
-                f"examples/README.md: version `{parsed_report.gbv_version}` != "
+                f"benchmark/README.md: version `{parsed_report.gbv_version}` != "
                 f"`group_by_vibes.__version__` `{group_by_vibes.__version__}`."
             )
         if parsed_report.version_line not in benchmarks_text:
             issues.append(
                 "docs/mkdocs/benchmarks.md: version/extractor line out of sync "
-                "with examples/README.md."
+                "with benchmark/README.md."
             )
         if parsed_report.headline_table not in benchmarks_text:
             issues.append(
                 "docs/mkdocs/benchmarks.md: Comparative Summary table out of sync "
-                "with examples/README.md."
+                "with benchmark/README.md."
             )
         if parsed_report.component_table not in benchmarks_text:
             issues.append(
                 "docs/mkdocs/benchmarks.md: Component Matching F1 table out of sync "
-                "with examples/README.md."
+                "with benchmark/README.md."
             )
         issues.extend(_check_sql_bleu_ordering(examples_readme_text, parsed_report))
     except ValueError as exc:
@@ -637,7 +637,7 @@ def _replace_markdown_table_after_heading(text: str, heading_prefix: str, new_ta
 def sync_benchmarks_and_assets(repo_root: Path) -> list[str]:
     """Synchronize `docs/mkdocs/benchmarks.md` and `docs/mkdocs/assets/` from their sources."""
     changed: list[str] = []
-    examples_readme_path = repo_root / "examples" / "README.md"
+    examples_readme_path = repo_root / "benchmark" / "README.md"
     benchmarks_path = repo_root / "docs" / "mkdocs" / "benchmarks.md"
 
     parsed = parse_example_report_tables(examples_readme_path.read_text(encoding="utf-8"))

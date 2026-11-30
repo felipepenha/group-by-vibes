@@ -1,4 +1,4 @@
-"""Unit tests for `examples/bird_eval.py` batching, vLLM backend, resume, and isolation."""
+"""Unit tests for `benchmark/bird_eval.py` batching, vLLM backend, resume, and isolation."""
 
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ from typing import Any
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-BIRD_EVAL_PATH = REPO_ROOT / "examples" / "bird_eval.py"
+BIRD_EVAL_PATH = REPO_ROOT / "benchmark" / "bird_eval.py"
 
 
 @pytest.fixture(scope="module")
 def bird_eval() -> ModuleType:
-    """Load `examples/bird_eval.py` once for all unit tests in this module."""
+    """Load `benchmark/bird_eval.py` once for all unit tests in this module."""
     spec = importlib.util.spec_from_file_location("bird_eval", BIRD_EVAL_PATH)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -764,7 +764,7 @@ def test_run_generate_validation_resume_grouping_and_vllm_dispatch(
 
 
 def test_bird_eval_score_has_no_ml_imports_in_fresh_process(tmp_path: Path) -> None:
-    sample_fixture = REPO_ROOT / "examples" / "fixtures" / "bird_sample.jsonl"
+    sample_fixture = REPO_ROOT / "benchmark" / "fixtures" / "bird_sample.jsonl"
     out_json = tmp_path / "scores.json"
     script = f"""
 import importlib.util, sys

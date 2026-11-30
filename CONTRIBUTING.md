@@ -58,7 +58,7 @@ Contributions follow a fork-and-branch workflow targeting `main`. Direct pushes 
 
 ## Architecture & Contribution Guidelines
 
-* **Core-only runtime dependency:** `src/group_by_vibes/` must depend only on `sqlglot` (see [`pyproject.toml`](pyproject.toml)). Never import ML or Hub packages (`datasets`, `transformers`, `torch`, `evaluate`, `pyarrow`, `huggingface_hub`) inside `src/group_by_vibes/`; keep them isolated in `examples/` under `[project.optional-dependencies] examples`.
+* **Core-only runtime dependency:** `src/group_by_vibes/` must depend only on `sqlglot` (see [`pyproject.toml`](pyproject.toml)). Never import ML or Hub packages (`datasets`, `transformers`, `torch`, `evaluate`, `pyarrow`, `huggingface_hub`) inside `src/group_by_vibes/`; keep them isolated in `benchmark/` under `[project.optional-dependencies] examples`.
 * **Python & typing:** Target Python `>=3.10`. Core code in `src/group_by_vibes/` must pass `mypy` with `strict = true`, and all code must pass `ruff` (`line-length = 100`, rules `E`, `F`, `I`, `UP`, `B`, `SIM`).
 * **Offline, deterministic tests:** All tests in `tests/` must run offline without live database servers, network calls, or `examples` ML extras.
 * **Small, focused PRs:** Keep each pull request scoped to a single issue or cohesive change.
@@ -75,18 +75,18 @@ Run all required checks before opening a pull request:
 
 ```bash
 uv run pytest -v --cov=group_by_vibes --cov-branch
-uv run ruff check src/ tests/ examples/ .agents/skills/
+uv run ruff check src/ tests/ benchmark/ .agents/skills/
 uv run mypy src/group_by_vibes/
 ```
 
-If you modify evaluators, documentation, or anything under `examples/`, also verify that example score logs, [`examples/README.md`](examples/README.md), and documentation stay in sync:
+If you modify evaluators, documentation, or anything under `benchmark/`, also verify that example score logs, [`benchmark/README.md`](benchmark/README.md), and documentation stay in sync:
 
 ```bash
-uv run python .agents/skills/sync-examples/scripts/sync_examples.py verify
+uv run python .agents/skills/sync-benchmark/scripts/sync_examples.py verify
 uv run python .agents/skills/sync-docs/scripts/sync_docs.py verify
 ```
 
-To install optional benchmark inference dependencies for running `examples/bird_eval.py generate`:
+To install optional benchmark inference dependencies for running `benchmark/bird_eval.py generate`:
 
 ```bash
 uv sync --extra examples

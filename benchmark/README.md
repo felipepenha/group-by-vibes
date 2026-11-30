@@ -1,4 +1,4 @@
-# External Reference Benchmark (`examples/`)
+# External Reference Benchmark (`benchmark/`)
 
 This directory holds reference evaluation scripts for **[birdsql/bird_mini_dev](https://huggingface.co/datasets/birdsql/bird_mini_dev)** across **SQLite**, **PostgreSQL**, and **MySQL**, isolated from `src/group_by_vibes/` so ML and Hub libraries remain outside the core runtime package.
 
@@ -12,8 +12,8 @@ For local laptops and Apple Silicon (16–24 GB unified RAM), use 3B models (`gr
 uv sync --extra examples
 
 # Baseline coding 32B model (Qwen2.5-Coder-32B-Instruct, GPU/vLLM)
-uv run python examples/bird_eval.py generate \
-  --output examples/logs/bird_qwen_coder_32b.jsonl \
+uv run python benchmark/bird_eval.py generate \
+  --output benchmark/logs/bird_qwen_coder_32b.jsonl \
   --dialect sqlite \
   --backend vllm \
   --batch-size 32 \
@@ -22,8 +22,8 @@ uv run python examples/bird_eval.py generate \
   --model Qwen/Qwen2.5-Coder-32B-Instruct
 
 # SQL-specialized 14B model (OmniSQL-14B, GPU/vLLM)
-uv run python examples/bird_eval.py generate \
-  --output examples/logs/bird_omnisql_14b.jsonl \
+uv run python benchmark/bird_eval.py generate \
+  --output benchmark/logs/bird_omnisql_14b.jsonl \
   --dialect sqlite \
   --backend vllm \
   --batch-size 32 \
@@ -32,8 +32,8 @@ uv run python examples/bird_eval.py generate \
   --model seeklhy/OmniSQL-14B
 
 # SQL-specialized 32B model (OmniSQL-32B, GPU/vLLM)
-uv run python examples/bird_eval.py generate \
-  --output examples/logs/bird_omnisql_32b.jsonl \
+uv run python benchmark/bird_eval.py generate \
+  --output benchmark/logs/bird_omnisql_32b.jsonl \
   --dialect sqlite \
   --backend vllm \
   --batch-size 32 \
@@ -42,8 +42,8 @@ uv run python examples/bird_eval.py generate \
   --model seeklhy/OmniSQL-32B
 
 # RL-trained reasoning SQL 7B model (Snowflake Arctic-Text2SQL-R1-7B, GPU/vLLM)
-uv run python examples/bird_eval.py generate \
-  --output examples/logs/bird_arctic_text2sql_r1_7b.jsonl \
+uv run python benchmark/bird_eval.py generate \
+  --output benchmark/logs/bird_arctic_text2sql_r1_7b.jsonl \
   --dialect sqlite \
   --backend vllm \
   --batch-size 64 \
@@ -52,8 +52,8 @@ uv run python examples/bird_eval.py generate \
   --model Snowflake/Arctic-Text2SQL-R1-7B
 
 # Baseline coding 7B model (GPU/vLLM)
-uv run python examples/bird_eval.py generate \
-  --output examples/logs/bird_qwen_7b.jsonl \
+uv run python benchmark/bird_eval.py generate \
+  --output benchmark/logs/bird_qwen_7b.jsonl \
   --dialect sqlite \
   --backend vllm \
   --batch-size 64 \
@@ -62,8 +62,8 @@ uv run python examples/bird_eval.py generate \
   --model Qwen/Qwen2.5-Coder-7B-Instruct
 
 # Chain-of-thought coding 32B model (Snowflake Arctic-ExCoT-32B, GPU/vLLM)
-uv run python examples/bird_eval.py generate \
-  --output examples/logs/bird_arctic_excot_32b.jsonl \
+uv run python benchmark/bird_eval.py generate \
+  --output benchmark/logs/bird_arctic_excot_32b.jsonl \
   --dialect sqlite \
   --backend vllm \
   --batch-size 32 \
@@ -72,14 +72,14 @@ uv run python examples/bird_eval.py generate \
   --model Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B
 
 # RL-trained SQL 3B model (FINER-SQL)
-uv run python examples/bird_eval.py generate \
-  --output examples/logs/bird_finer_sql_3b.jsonl \
+uv run python benchmark/bird_eval.py generate \
+  --output benchmark/logs/bird_finer_sql_3b.jsonl \
   --dialect sqlite \
   --model griffith-bigdata/FINER-SQL-3B-v2
 
 # Baseline coding 3B model
-uv run python examples/bird_eval.py generate \
-  --output examples/logs/bird_qwen_3b.jsonl \
+uv run python benchmark/bird_eval.py generate \
+  --output benchmark/logs/bird_qwen_3b.jsonl \
   --dialect sqlite \
   --model Qwen/Qwen2.5-Coder-3B-Instruct
 ```
@@ -89,14 +89,14 @@ Omitting `--sample-size` evaluates the full `bird_mini_dev` split (`500` rows fo
 For single-item HF generation (`--backend hf`, `--batch-size 1`), each row flushes to disk immediately and logs `[i/N]` progress to `stderr`, so you can follow progress live with:
 
 ```bash
-tail -f examples/logs/bird_qwen_coder_32b.jsonl
-# or: tail -f examples/logs/bird_omnisql_14b.jsonl
-# or: tail -f examples/logs/bird_omnisql_32b.jsonl
-# or: tail -f examples/logs/bird_arctic_text2sql_r1_7b.jsonl
-# or: tail -f examples/logs/bird_qwen_7b.jsonl
-# or: tail -f examples/logs/bird_arctic_excot_32b.jsonl
-# or: tail -f examples/logs/bird_finer_sql_3b.jsonl
-# or: tail -f examples/logs/bird_qwen_3b.jsonl
+tail -f benchmark/logs/bird_qwen_coder_32b.jsonl
+# or: tail -f benchmark/logs/bird_omnisql_14b.jsonl
+# or: tail -f benchmark/logs/bird_omnisql_32b.jsonl
+# or: tail -f benchmark/logs/bird_arctic_text2sql_r1_7b.jsonl
+# or: tail -f benchmark/logs/bird_qwen_7b.jsonl
+# or: tail -f benchmark/logs/bird_arctic_excot_32b.jsonl
+# or: tail -f benchmark/logs/bird_finer_sql_3b.jsonl
+# or: tail -f benchmark/logs/bird_qwen_3b.jsonl
 ```
 
 * **Backends & Batching:** `--backend hf` (default) uses `transformers` with `--batch-size` (default `1`) and `--dtype` (`bfloat16`, `float16`, or `auto`). `--backend vllm` uses `vLLM` (install `vllm` separately for CUDA GPUs or `vllm-tpu` for TPUs) and checkpoints/flushes in chunks controlled by `--batch-size` (default `64`), with optional `--max-model-len` (useful on 32 GB TPUs) and `--prefix-caching` / `--no-prefix-caching`. Batched HF (`--batch-size > 1`) and `--backend vllm` group pending rows by `(db_id, question_id)` to reduce left-padding overhead and improve prefix reuse; changing `--batch-size` or `--backend` can introduce minor `bfloat16` tie-breaking differences.
@@ -111,42 +111,42 @@ tail -f examples/logs/bird_qwen_coder_32b.jsonl
 uv sync --group dev
 
 # Smoke check on the bundled 5-row fixture
-uv run python examples/bird_eval.py score \
-  --input examples/fixtures/bird_sample.jsonl \
-  --output examples/logs/bird_sample_scores.json
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/fixtures/bird_sample.jsonl \
+  --output benchmark/logs/bird_sample_scores.json
 
 # Score full or sampled model runs to JSON
-uv run python examples/bird_eval.py score \
-  --input examples/logs/bird_qwen_coder_32b.jsonl \
-  --output examples/logs/bird_qwen_coder_32b_scores.json
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/logs/bird_qwen_coder_32b.jsonl \
+  --output benchmark/logs/bird_qwen_coder_32b_scores.json
 
-uv run python examples/bird_eval.py score \
-  --input examples/logs/bird_omnisql_14b.jsonl \
-  --output examples/logs/bird_omnisql_14b_scores.json
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/logs/bird_omnisql_14b.jsonl \
+  --output benchmark/logs/bird_omnisql_14b_scores.json
 
-uv run python examples/bird_eval.py score \
-  --input examples/logs/bird_omnisql_32b.jsonl \
-  --output examples/logs/bird_omnisql_32b_scores.json
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/logs/bird_omnisql_32b.jsonl \
+  --output benchmark/logs/bird_omnisql_32b_scores.json
 
-uv run python examples/bird_eval.py score \
-  --input examples/logs/bird_arctic_text2sql_r1_7b.jsonl \
-  --output examples/logs/bird_arctic_text2sql_r1_7b_scores.json
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/logs/bird_arctic_text2sql_r1_7b.jsonl \
+  --output benchmark/logs/bird_arctic_text2sql_r1_7b_scores.json
 
-uv run python examples/bird_eval.py score \
-  --input examples/logs/bird_qwen_7b.jsonl \
-  --output examples/logs/bird_qwen_7b_scores.json
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/logs/bird_qwen_7b.jsonl \
+  --output benchmark/logs/bird_qwen_7b_scores.json
 
-uv run python examples/bird_eval.py score \
-  --input examples/logs/bird_arctic_excot_32b.jsonl \
-  --output examples/logs/bird_arctic_excot_32b_scores.json
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/logs/bird_arctic_excot_32b.jsonl \
+  --output benchmark/logs/bird_arctic_excot_32b_scores.json
 
-uv run python examples/bird_eval.py score \
-  --input examples/logs/bird_finer_sql_3b.jsonl \
-  --output examples/logs/bird_finer_sql_3b_scores.json
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/logs/bird_finer_sql_3b.jsonl \
+  --output benchmark/logs/bird_finer_sql_3b_scores.json
 
-uv run python examples/bird_eval.py score \
-  --input examples/logs/bird_qwen_3b.jsonl \
-  --output examples/logs/bird_qwen_3b_scores.json
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/logs/bird_qwen_3b.jsonl \
+  --output benchmark/logs/bird_qwen_3b_scores.json
 ```
 
 Omit `--output` to print the JSON report to `stdout` instead of writing a file. Scoring evaluates saved JSONL rows across `SqlBleu`, `ValidSqlRate`, `WildcardDetector`, `ComponentMatching`, `ExactMatching`, and per-`difficulty` slices using `extract_fenced_or_last_sql`.
@@ -164,7 +164,7 @@ Evaluation on `birdsql/bird_mini_dev` (`sqlite`, `n = 500`): `Qwen/Qwen2.5-Coder
 * **Dataset & Split:** `birdsql/bird_mini_dev` (`sqlite`, full `500` rows: `460` challenging, `32` moderate, `8` simple across `11` databases)
 * **Models Compared:** `Qwen/Qwen2.5-Coder-32B-Instruct` vs. `seeklhy/OmniSQL-14B` vs. `seeklhy/OmniSQL-32B` vs. `Snowflake/Arctic-Text2SQL-R1-7B` vs. `Qwen/Qwen2.5-Coder-7B-Instruct` vs. `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` vs. `griffith-bigdata/FINER-SQL-3B-v2` vs. `Qwen/Qwen2.5-Coder-3B-Instruct`
 * **Extractor & Versions:** `extract_fenced_or_last_sql`, `group_by_vibes` `0.1.3`, `sqlglot` `30.33.0`
-* **Score Reports:** `examples/logs/bird_qwen_coder_32b_scores.json`, `examples/logs/bird_omnisql_14b_scores.json`, `examples/logs/bird_omnisql_32b_scores.json`, `examples/logs/bird_arctic_text2sql_r1_7b_scores.json`, `examples/logs/bird_qwen_7b_scores.json`, `examples/logs/bird_arctic_excot_32b_scores.json`, `examples/logs/bird_finer_sql_3b_scores.json`, `examples/logs/bird_qwen_3b_scores.json`
+* **Score Reports:** `benchmark/logs/bird_qwen_coder_32b_scores.json`, `benchmark/logs/bird_omnisql_14b_scores.json`, `benchmark/logs/bird_omnisql_32b_scores.json`, `benchmark/logs/bird_arctic_text2sql_r1_7b_scores.json`, `benchmark/logs/bird_qwen_7b_scores.json`, `benchmark/logs/bird_arctic_excot_32b_scores.json`, `benchmark/logs/bird_finer_sql_3b_scores.json`, `benchmark/logs/bird_qwen_3b_scores.json`
 
 ### Headline Comparison
 

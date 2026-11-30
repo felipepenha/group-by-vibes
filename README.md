@@ -43,7 +43,7 @@ uv add group-by-vibes
 pip install group-by-vibes
 ```
 
-Core installation pulls only `sqlglot>=30.0.0,<31.0.0`. For optional benchmark inference utilities under [`examples/`](https://github.com/felipepenha/group-by-vibes/blob/main/examples/README.md):
+Core installation pulls only `sqlglot>=30.0.0,<31.0.0`. For optional benchmark inference utilities under [`benchmark/`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/README.md):
 
 ```bash
 uv sync --extra examples
@@ -173,7 +173,7 @@ Stateful `BaseEvaluator` instances (`SqlBleu`, `ValidSqlRate`, `WildcardDetector
 
 ## Reference Benchmark
 
-See [`examples/README.md`](https://github.com/felipepenha/group-by-vibes/blob/main/examples/README.md) and [`examples/bird_eval.py`](https://github.com/felipepenha/group-by-vibes/blob/main/examples/bird_eval.py) for an isolated CLI evaluating `birdsql/bird_mini_dev` (SQLite, PostgreSQL, and MySQL) across local 3B models (`finer-sql-3b`, `qwen-3b`), plus offline core-only scoring (`score`) and comparative results.
+See [`benchmark/README.md`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/README.md) and [`benchmark/bird_eval.py`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/bird_eval.py) for an isolated CLI evaluating `birdsql/bird_mini_dev` (SQLite, PostgreSQL, and MySQL) across local 3B models (`finer-sql-3b`, `qwen-3b`), plus offline core-only scoring (`score`) and comparative results.
 
 ---
 
@@ -184,7 +184,7 @@ Contributions are welcome—please open an issue before submitting a pull reques
 ```bash
 uv sync --group dev
 uv run pytest -v --cov=group_by_vibes --cov-branch
-uv run ruff check src/ tests/ examples/ .agents/skills/
+uv run ruff check src/ tests/ benchmark/ .agents/skills/
 uv run mypy src/group_by_vibes/
 ```
 

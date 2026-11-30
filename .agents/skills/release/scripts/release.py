@@ -463,15 +463,15 @@ def verify_release(
             f"CHANGELOG.md: missing reference link `[{target_version}]: https://...`."
         )
 
-    # 5. Non-probe examples/logs/*_scores.json
-    logs_dir = repo_root / "examples" / "logs"
+    # 5. Non-probe benchmark/logs/*_scores.json
+    logs_dir = repo_root / "benchmark" / "logs"
     score_files = (
         sorted(p for p in logs_dir.glob("*_scores.json") if not p.stem.endswith("_probe_scores"))
         if logs_dir.is_dir()
         else []
     )
     if not score_files:
-        errors.append("Missing non-probe `examples/logs/*_scores.json` files.")
+        errors.append("Missing non-probe `benchmark/logs/*_scores.json` files.")
     for score_path in score_files:
         data = json.loads(score_path.read_text(encoding="utf-8"))
         meta_ver = data.get("metadata", {}).get("group_by_vibes_version")
@@ -507,7 +507,7 @@ def verify_release(
             ):
                 if not any(m.endswith(req_suffix) for m in members):
                     errors.append(f"{sdist_path.name}: missing expected member `*{req_suffix}`.")
-            for forbidden in ("examples", "docs", ".agents"):
+            for forbidden in ("benchmark", "docs", ".agents"):
                 leaked = [
                     m for m in members if f"/{forbidden}/" in m or m.endswith(f"/{forbidden}")
                 ]

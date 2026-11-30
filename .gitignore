@@ -226,5 +226,7 @@ __marimo__/
 .DS_Store
 
 # Ephemeral benchmark probe runs (excluded from synced reports)
+benchmark/logs/*_probe.jsonl
+benchmark/logs/*_probe_scores.json
 examples/logs/*_probe.jsonl
 examples/logs/*_probe_scores.json

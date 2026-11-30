@@ -19,7 +19,7 @@ Prepare, verify, and publish a PyPI release of `group-by-vibes` using the `sync-
 ## Dependencies
 
 * **`sync-docs` (Required Step 1):** Must always be invoked as the first step to ensure `README.md` (rendered on PyPI), `mkdocs.yml`, `docs/mkdocs/`, `CONTRIBUTING.md`, and mirrored `docs/mkdocs/assets/` reflect every feature, evaluator, and dependency change in the release—and re-run after bumping to refresh versioned benchmark tables.
-* **`sync-examples`:** Re-scores `examples/logs/` and updates `examples/README.md` with the bumped `group_by_vibes` version.
+* **`sync-examples`:** Re-scores `benchmark/logs/` and updates `benchmark/README.md` with the bumped `group_by_vibes` version.
 * **Tools:** `uv` and authenticated `gh` CLI (`repo` and `workflow` scopes).
 
 ## Steps
@@ -57,7 +57,7 @@ Prepare, verify, and publish a PyPI release of `group-by-vibes` using the `sync-
    ```bash
    uv lock
    uv sync --locked --group dev
-   uv run --no-sync python .agents/skills/sync-examples/scripts/sync_examples.py run --update-readme
+   uv run --no-sync python .agents/skills/sync-benchmark/scripts/sync_examples.py run --update-readme
    uv run --no-sync python .agents/skills/sync-docs/scripts/sync_docs.py run
    ```
 
@@ -69,10 +69,10 @@ Prepare, verify, and publish a PyPI release of `group-by-vibes` using the `sync-
    uvx twine check --strict dist/*
    uv run --no-sync python .agents/skills/release/scripts/release.py verify --version <X.Y.Z> --check-dist
    uv run --isolated --no-project --with dist/*.whl python -c "import group_by_vibes as gbv; assert gbv.__version__ == '<X.Y.Z>'"
-   uv run --no-sync ruff check src/ tests/ examples/ .agents/skills/
+   uv run --no-sync ruff check src/ tests/ benchmark/ .agents/skills/
    uv run --no-sync mypy src/group_by_vibes/
    uv run --no-sync pytest -v --cov=group_by_vibes --cov-branch
-   uv run --no-sync python .agents/skills/sync-examples/scripts/sync_examples.py verify
+   uv run --no-sync python .agents/skills/sync-benchmark/scripts/sync_examples.py verify
    uv run --no-sync python .agents/skills/sync-docs/scripts/sync_docs.py verify
    uv run --locked --only-group docs mkdocs build --strict
    uv sync --locked --group dev
@@ -112,5 +112,5 @@ Prepare, verify, and publish a PyPI release of `group-by-vibes` using the `sync-
 * **PyPI versions are immutable:** Never re-tag or try to overwrite an existing version on PyPI; always bump to the next patch/minor version.
 * **`v` prefix vs. PEP 440:** Git tags and GitHub Releases use `v<X.Y.Z>`, whereas `pyproject.toml`, `__init__.py`, `CHANGELOG.md` headers, and PyPI use `<X.Y.Z>` without `v`.
 * **PEP 639 license metadata:** `pyproject.toml` uses `license = "Apache-2.0"` and `license-files = ["LICENSE"]` — never add legacy `License ::` Trove classifiers.
-* **Lean source distributions:** Keep `[tool.hatch.build.targets.sdist]` in `pyproject.toml` so `examples/`, `docs/`, and `.agents/` stay out of the `.tar.gz` uploaded to PyPI.
-* **Version checks in CI:** Both `sync_examples.py verify` and `sync_docs.py verify` fail CI if `examples/logs/*_scores.json`, `examples/README.md`, or `docs/mkdocs/benchmarks.md` drift from `group_by_vibes.__version__`.
+* **Lean source distributions:** Keep `[tool.hatch.build.targets.sdist]` in `pyproject.toml` so `benchmark/`, `docs/`, and `.agents/` stay out of the `.tar.gz` uploaded to PyPI.
+* **Version checks in CI:** Both `sync_examples.py verify` and `sync_docs.py verify` fail CI if `benchmark/logs/*_scores.json`, `benchmark/README.md`, or `docs/mkdocs/benchmarks.md` drift from `group_by_vibes.__version__`.

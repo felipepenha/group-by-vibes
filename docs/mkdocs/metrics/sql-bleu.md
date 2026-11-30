@@ -157,7 +157,7 @@ assert score == 1.0
 
 ## Worked Examples
 
-The worked examples below use real BIRD-dev predictions (including rows from [`bird_qwen_3b.jsonl`](https://github.com/felipepenha/group-by-vibes/blob/main/examples/logs/bird_qwen_3b.jsonl)) alongside targeted minimal queries, all scored with `max_order=4` (`dialect="sqlite"` unless noted). Each thematic subsection isolates a distinct behavior of SQL-BLEU.
+The worked examples below use real BIRD-dev predictions (including rows from [`bird_qwen_3b.jsonl`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/logs/bird_qwen_3b.jsonl)) alongside targeted minimal queries, all scored with `max_order=4` (`dialect="sqlite"` unless noted). Each thematic subsection isolates a distinct behavior of SQL-BLEU.
 
 ### Length Mismatches: Missing vs. Extra Clauses
 
