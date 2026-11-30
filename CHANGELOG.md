@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- **32B Model Benchmark Evaluations (`benchmark/`):** Added 500-row BIRD Mini-Dev SQLite evaluations and offline score reports for `Qwen/Qwen2.5-Coder-32B-Instruct` (new #1 overall `0.3776` SQL-BLEU, `3.0%` Exact Match), `seeklhy/OmniSQL-32B` (`0.3699` SQL-BLEU, `95.4%` Valid SQL Rate), and `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` (`0.2766` SQL-BLEU, `93.8%` Valid SQL Rate).
+- **Official BIRD Benchmark Comparative Analysis:** Added a dedicated analytical section to `benchmark/README.md` comparing `group_by_vibes` offline AST structural metrics against official BIRD Execution Accuracy (EX) and Valid Efficiency Score (VES).
+- **Google Colab Automation Skill:** Added `.agents/skills/colab-cli` managing remote GPU/TPU execution and life-cycle with offline tests and contracts.
+
+### Changed
+
+- **Benchmark Directory Relocation:** Renamed `examples/` to `benchmark/` (`benchmark/bird_eval.py`, `benchmark/fixtures/`, `benchmark/logs/`, `benchmark/README.md`), added `[project.optional-dependencies] benchmark` in `pyproject.toml`, and aligned all docs, skills, tests, and CI workflows.
+- **Model Ordering Policy:** Enforced descending `SQL-BLEU` ordering left-to-right across summary tables and top-to-bottom across CLI blocks in `benchmark/README.md` and `docs/mkdocs/benchmarks.md`.
+
+### Removed
+
+- **XiYanSQL-3B Preset & Logs:** Removed `XiYanSQL-3B` pending model-native M-Schema formatting support (#3).
+
 ## [0.1.3] - 2026-11-25
 
 ### Added
@@ -50,3 +67,6 @@ Initial public pre-release of **group-by-vibes** — a standalone, `sqlglot`-onl
 
 [Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.3...HEAD
 [0.1.3]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.2...v0.1.3
+
+[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.3...v0.2.0

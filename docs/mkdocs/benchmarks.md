@@ -20,7 +20,7 @@ See [`benchmark/README.md`](https://github.com/felipepenha/group-by-vibes/blob/m
 
 ## Comparative Summary (SQLite, `n = 500`)
 
-Evaluated with `extract_fenced_or_last_sql`, `group_by_vibes` `0.1.3`, and `sqlglot` `30.33.0`:
+Evaluated with `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.0`, and `sqlglot` `30.33.0`:
 
 | Metric | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-14B` | `seeklhy/OmniSQL-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `griffith-bigdata/FINER-SQL-3B-v2` | `Qwen/Qwen2.5-Coder-3B-Instruct` |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

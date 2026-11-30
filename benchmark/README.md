@@ -163,7 +163,7 @@ Evaluation on `birdsql/bird_mini_dev` (`sqlite`, `n = 500`): `Qwen/Qwen2.5-Coder
 
 * **Dataset & Split:** `birdsql/bird_mini_dev` (`sqlite`, full `500` rows: `460` challenging, `32` moderate, `8` simple across `11` databases)
 * **Models Compared:** `Qwen/Qwen2.5-Coder-32B-Instruct` vs. `seeklhy/OmniSQL-14B` vs. `seeklhy/OmniSQL-32B` vs. `Snowflake/Arctic-Text2SQL-R1-7B` vs. `Qwen/Qwen2.5-Coder-7B-Instruct` vs. `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` vs. `griffith-bigdata/FINER-SQL-3B-v2` vs. `Qwen/Qwen2.5-Coder-3B-Instruct`
-* **Extractor & Versions:** `extract_fenced_or_last_sql`, `group_by_vibes` `0.1.3`, `sqlglot` `30.33.0`
+* **Extractor & Versions:** `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.0`, `sqlglot` `30.33.0`
 * **Score Reports:** `benchmark/logs/bird_qwen_coder_32b_scores.json`, `benchmark/logs/bird_omnisql_14b_scores.json`, `benchmark/logs/bird_omnisql_32b_scores.json`, `benchmark/logs/bird_arctic_text2sql_r1_7b_scores.json`, `benchmark/logs/bird_qwen_7b_scores.json`, `benchmark/logs/bird_arctic_excot_32b_scores.json`, `benchmark/logs/bird_finer_sql_3b_scores.json`, `benchmark/logs/bird_qwen_3b_scores.json`
 
 ### Headline Comparison
