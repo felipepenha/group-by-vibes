@@ -6,16 +6,19 @@ planning Colab runs, and building filtered sync archives.
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import os
 from pathlib import Path
 import re
+import select
 import shlex
 import shutil
 import sys
 import tarfile
+import time
 import tomllib
-from typing import Any
+from typing import Any, Callable, TextIO
 
 COLAB_CLI_PACKAGE = "google-colab-cli==0.8.0"
 SUPPORTED_GPUS = ("T4", "L4", "G4", "H100", "A100")
@@ -610,6 +613,292 @@ def format_progress_summary(snapshot: dict[str, Any]) -> str:
     return f"{bar} {pct:.1f}%"
 
 
+def format_duration(seconds: float) -> str:
+    """Format elapsed/ETA seconds as `MMm SSs` or `Hh MMm SSs`."""
+    total_sec = max(0, int(round(seconds)))
+    hours, rem = divmod(total_sec, 3600)
+    minutes, secs = divmod(rem, 60)
+    if hours > 0:
+        return f"{hours}h {minutes:02d}m {secs:02d}s"
+    return f"{minutes:02d}m {secs:02d}s"
+
+
+def estimate_eta_seconds(percent: float | None, elapsed: float) -> float | None:
+    """Estimate remaining seconds from current percentage and elapsed time."""
+    if percent is None:
+        return None
+    if percent >= 100.0:
+        return 0.0
+    if percent <= 0.0 or elapsed < 0.5:
+        return None
+    return elapsed * (100.0 - percent) / percent
+
+
+def format_live_monitor_line(
+    snapshot: dict[str, Any],
+    *,
+    elapsed: float,
+    label: str | None = None,
+    done: bool = False,
+) -> str:
+    """Render a complete live monitor line with bar, %, elapsed time, and ETA."""
+    summary = format_progress_summary(snapshot)
+    eta = estimate_eta_seconds(snapshot["percent"], elapsed)
+    if eta is None:
+        eta_str = "--"
+    elif eta == 0.0:
+        eta_str = "00m 00s"
+    else:
+        eta_str = f"~{format_duration(eta)}"
+
+    prefix = f"[{label}] " if label else ""
+    suffix = " | Done" if done else ""
+    return f"{prefix}{summary} | Elapsed: {format_duration(elapsed)} | ETA: {eta_str}{suffix}"
+
+
+def _resolve_render_mode(mode: str, out: TextIO) -> str:
+    if mode in {"tty", "lines"}:
+        return mode
+    try:
+        return "tty" if out.isatty() else "lines"
+    except (AttributeError, OSError):
+        return "lines"
+
+
+class _LiveRenderer:
+    """Throttled live progress renderer supporting in-place TTY and clean line modes."""
+
+    def __init__(
+        self,
+        out: TextIO,
+        *,
+        mode: str = "auto",
+        label: str | None = None,
+        interval: float = 1.0,
+        heartbeat: float = 15.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.out = out
+        self.mode = _resolve_render_mode(mode, out)
+        self.label = label
+        self.interval = max(0.05, float(interval))
+        self.heartbeat = max(self.interval, float(heartbeat))
+        self.clock = clock
+        self.start_time = clock()
+        self._last_emit_time: float | None = None
+        self._last_key: tuple[Any, Any, Any] | None = None
+        self._tty_active = False
+
+    def emit(self, snapshot: dict[str, Any], *, force: bool = False, done: bool = False) -> bool:
+        now = self.clock()
+        elapsed = max(0.0, now - self.start_time)
+        key = (snapshot["percent"], snapshot["completed"], snapshot["total"])
+
+        if not force and not done and self._last_emit_time is not None:
+            dt = now - self._last_emit_time
+            if self.mode == "tty":
+                if dt < self.interval:
+                    return False
+            else:
+                changed = key != self._last_key
+                if changed and dt < self.interval:
+                    return False
+                if not changed and dt < self.heartbeat:
+                    return False
+
+        line = format_live_monitor_line(snapshot, elapsed=elapsed, label=self.label, done=done)
+        if self.mode == "tty":
+            if done:
+                self.out.write(f"\r\x1b[2K{line}\n")
+                self._tty_active = False
+            else:
+                self.out.write(f"\r\x1b[2K{line}")
+                self._tty_active = True
+        else:
+            self.out.write(f"{line}\n")
+        self.out.flush()
+        self._last_emit_time = now
+        self._last_key = key
+        return True
+
+
+def _extract_completed_segments(buffer: str) -> tuple[list[str], str]:
+    """Split text on `\r`/`\n`, returning complete segments plus any trailing partial."""
+    parts = re.split(r"[\r\n]+", buffer)
+    if buffer.endswith(("\n", "\r")):
+        return [p for p in parts if p.strip()], ""
+    return [p for p in parts[:-1] if p.strip()], parts[-1]
+
+
+def _update_snapshot_from_segments(
+    current: dict[str, Any],
+    segments: list[str],
+    width: int,
+) -> dict[str, Any]:
+    if not segments:
+        return current
+    parsed = parse_progress_text("\n".join(segments), width=width)
+    if parsed["found"]:
+        return parsed
+    return current
+
+
+def monitor_stream(
+    stream: TextIO,
+    out: TextIO | None = None,
+    *,
+    width: int = 20,
+    label: str | None = None,
+    log_path: Path | None = None,
+    interval: float = 1.0,
+    heartbeat: float = 15.0,
+    mode: str = "auto",
+    clock: Callable[[], float] = time.monotonic,
+) -> dict[str, Any]:
+    """Continuously monitor live progress from a piped text stream until EOF."""
+    target_out = out if out is not None else sys.stdout
+    renderer = _LiveRenderer(
+        target_out,
+        mode=mode,
+        label=label,
+        interval=interval,
+        heartbeat=heartbeat,
+        clock=clock,
+    )
+    snapshot = parse_progress_text("", width=width)
+    pending = ""
+
+    log_file: TextIO | None = None
+    if log_path is not None:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_file = log_path.open("w", encoding="utf-8", newline="")
+
+    fd: int | None = None
+    try:
+        candidate_fd = stream.fileno()
+        if isinstance(candidate_fd, int) and candidate_fd >= 0:
+            fd = candidate_fd
+    except (AttributeError, OSError, ValueError):
+        fd = None
+
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+
+    try:
+        if fd is not None:
+            while True:
+                ready, _, _ = select.select([fd], [], [], renderer.interval)
+                if not ready:
+                    renderer.emit(snapshot)
+                    continue
+                raw_bytes = os.read(fd, 4096)
+                if not raw_bytes:
+                    break
+                chunk = decoder.decode(raw_bytes)
+                if log_file is not None:
+                    log_file.write(chunk)
+                    log_file.flush()
+                segments, pending = _extract_completed_segments(pending + chunk)
+                snapshot = _update_snapshot_from_segments(snapshot, segments, width)
+                renderer.emit(snapshot)
+            tail = decoder.decode(b"", final=True)
+            if tail:
+                if log_file is not None:
+                    log_file.write(tail)
+                    log_file.flush()
+                pending += tail
+        else:
+            while True:
+                chunk = stream.read(4096)
+                if not chunk:
+                    break
+                if log_file is not None:
+                    log_file.write(chunk)
+                    log_file.flush()
+                segments, pending = _extract_completed_segments(pending + chunk)
+                snapshot = _update_snapshot_from_segments(snapshot, segments, width)
+                renderer.emit(snapshot)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if log_file is not None:
+            log_file.close()
+
+    if pending.strip():
+        snapshot = _update_snapshot_from_segments(snapshot, [pending.strip()], width)
+    renderer.emit(snapshot, force=True, done=True)
+    return snapshot
+
+
+def monitor_log_file(
+    log_path: Path,
+    out: TextIO | None = None,
+    *,
+    width: int = 20,
+    label: str | None = None,
+    interval: float = 1.0,
+    heartbeat: float = 15.0,
+    mode: str = "auto",
+    done_file: Path | None = None,
+    stop_at_100: bool = False,
+    max_seconds: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleeper: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Continuously tail a growing log file and render live progress updates."""
+    target_out = out if out is not None else sys.stdout
+    renderer = _LiveRenderer(
+        target_out,
+        mode=mode,
+        label=label,
+        interval=interval,
+        heartbeat=heartbeat,
+        clock=clock,
+    )
+    snapshot = parse_progress_text("", width=width)
+    offset = 0
+    pending = ""
+
+    def _poll_once() -> None:
+        nonlocal offset, pending, snapshot
+        if not log_path.is_file():
+            return
+        size = log_path.stat().st_size
+        if size < offset:
+            offset = 0
+            pending = ""
+        if size == offset:
+            return
+        with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+            fh.seek(offset)
+            chunk = fh.read()
+            offset = fh.tell()
+        if not chunk:
+            return
+        segments, pending = _extract_completed_segments(pending + chunk)
+        snapshot = _update_snapshot_from_segments(snapshot, segments, width)
+        if pending.strip():
+            # Also inspect an un-terminated trailing line (e.g., partial tqdm output).
+            snapshot = _update_snapshot_from_segments(snapshot, [pending.strip()], width)
+
+    try:
+        while True:
+            _poll_once()
+            if stop_at_100 and snapshot["percent"] is not None and snapshot["percent"] >= 100.0:
+                break
+            if done_file is not None and done_file.exists():
+                _poll_once()
+                break
+            renderer.emit(snapshot)
+            if max_seconds is not None and (clock() - renderer.start_time) >= max_seconds:
+                break
+            sleeper(renderer.interval)
+    except KeyboardInterrupt:
+        pass
+
+    renderer.emit(snapshot, force=True, done=True)
+    return snapshot
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Colab CLI skill helper")
     sub = parser.add_subparsers(dest="subcommand", required=True)
@@ -633,6 +922,45 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p_progress.add_argument("log_file", type=str)
     p_progress.add_argument("--width", type=int, default=20)
     p_progress.add_argument("--json", action="store_true", dest="as_json")
+
+    p_monitor = sub.add_parser(
+        "monitor",
+        help="Live progress monitor: stream stdin ('-') or tail a growing log file",
+    )
+    p_monitor.add_argument("source", type=str, help="'-' for live stdin pipe, or path to a log file")
+    p_monitor.add_argument("--label", type=str, default=None, help="Optional monitor label (e.g. session · GPU)")
+    p_monitor.add_argument("--log", type=Path, default=None, help="Mirror raw stdin output to this log file")
+    p_monitor.add_argument("--width", type=int, default=20)
+    p_monitor.add_argument("--interval", type=float, default=1.0, help="Refresh/poll interval in seconds")
+    p_monitor.add_argument(
+        "--heartbeat",
+        type=float,
+        default=15.0,
+        help="Heartbeat interval in seconds when progress is unchanged in non-TTY line mode",
+    )
+    p_monitor.add_argument(
+        "--mode",
+        choices=("auto", "tty", "lines"),
+        default="auto",
+        help="Render mode: 'tty' (in-place bar), 'lines' (clean log lines), or 'auto'",
+    )
+    p_monitor.add_argument(
+        "--done-file",
+        type=Path,
+        default=None,
+        help="File-tail mode: exit cleanly once this sentinel file exists",
+    )
+    p_monitor.add_argument(
+        "--stop-at-100",
+        action="store_true",
+        help="File-tail mode: exit cleanly once parsed progress reaches 100%%",
+    )
+    p_monitor.add_argument(
+        "--max-seconds",
+        type=float,
+        default=None,
+        help="File-tail mode: optional maximum watch duration in seconds",
+    )
 
     return parser.parse_args(argv)
 
@@ -695,6 +1023,34 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(snapshot, indent=2))
         else:
             print(format_progress_summary(snapshot))
+        return 0
+
+    if args.subcommand == "monitor":
+        width = max(4, args.width)
+        if args.source == "-":
+            monitor_stream(
+                sys.stdin,
+                sys.stdout,
+                width=width,
+                label=args.label,
+                log_path=args.log,
+                interval=args.interval,
+                heartbeat=args.heartbeat,
+                mode=args.mode,
+            )
+        else:
+            monitor_log_file(
+                Path(args.source),
+                sys.stdout,
+                width=width,
+                label=args.label,
+                interval=args.interval,
+                heartbeat=args.heartbeat,
+                mode=args.mode,
+                done_file=args.done_file,
+                stop_at_100=args.stop_at_100,
+                max_seconds=args.max_seconds,
+            )
         return 0
 
     return 2

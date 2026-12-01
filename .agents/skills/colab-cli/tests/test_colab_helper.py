@@ -445,6 +445,165 @@ class ProgressParsingTests(unittest.TestCase):
             self.assertEqual(rc_missing, 1)
             self.assertIn("Log file not found", stderr_buf.getvalue())
 
+    def test_duration_eta_and_live_monitor_line_formatting(self) -> None:
+        self.assertEqual(colab_helper.format_duration(65), "01m 05s")
+        self.assertEqual(colab_helper.format_duration(3665), "1h 01m 05s")
+        self.assertIsNone(colab_helper.estimate_eta_seconds(None, 10.0))
+        self.assertIsNone(colab_helper.estimate_eta_seconds(0.0, 10.0))
+        self.assertEqual(colab_helper.estimate_eta_seconds(100.0, 42.0), 0.0)
+        self.assertAlmostEqual(colab_helper.estimate_eta_seconds(25.0, 10.0) or 0.0, 30.0)
+
+        snap = colab_helper.parse_progress_text("[PROGRESS] 50.0% (50/100)\n", width=10)
+        line = colab_helper.format_live_monitor_line(
+            snap, elapsed=60.0, label="job-t4 · T4", done=False
+        )
+        self.assertEqual(
+            line,
+            "[job-t4 · T4] [█████░░░░░] 50.0% (50/100) | Elapsed: 01m 00s | ETA: ~01m 00s",
+        )
+
+    def test_monitor_stream_mirrors_log_and_supports_tty_and_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mirror_log = Path(tmp) / "mirror.log"
+            raw_input = (
+                "Booting runtime...\n"
+                " 25%|██▌       | 25/100 [00:10<00:30]\r"
+                "100%|██████████| 100/100 [00:40<00:00]\n"
+            )
+            out_lines = io.StringIO()
+            now = [0.0]
+
+            def fake_clock() -> float:
+                now[0] += 5.0
+                return now[0]
+
+            snap = colab_helper.monitor_stream(
+                io.StringIO(raw_input),
+                out_lines,
+                width=10,
+                label="s1 · T4",
+                log_path=mirror_log,
+                interval=0.1,
+                mode="lines",
+                clock=fake_clock,
+            )
+            self.assertEqual(snap["percent"], 100.0)
+            with mirror_log.open("r", encoding="utf-8", newline="") as fh:
+                self.assertEqual(fh.read(), raw_input)
+            rendered = out_lines.getvalue()
+            self.assertIn("[s1 · T4] [██████████] 100.0% (100/100)", rendered)
+            self.assertIn("| Done", rendered)
+
+            out_tty = io.StringIO()
+            colab_helper.monitor_stream(
+                io.StringIO("[PROGRESS] 40.0% (4/10)\n[PROGRESS] 100.0% (10/10)\n"),
+                out_tty,
+                width=10,
+                interval=0.05,
+                mode="tty",
+                clock=fake_clock,
+            )
+            self.assertIn("\r\x1b[2K", out_tty.getvalue())
+            self.assertTrue(out_tty.getvalue().endswith("\n"))
+
+    def test_monitor_stream_live_os_pipe_handles_cr_chunks(self) -> None:
+        r_fd, w_fd = os.pipe()
+        out = io.StringIO()
+        try:
+            os.write(w_fd, b"[PROGRESS] 30.0% (3/10)\r[PROGRESS] 100.0% (10/10)\n")
+            os.close(w_fd)
+            w_fd = -1
+            with os.fdopen(r_fd, "r", encoding="utf-8") as reader:
+                r_fd = -1
+                snap = colab_helper.monitor_stream(
+                    reader, out, width=10, interval=0.05, mode="lines"
+                )
+        finally:
+            if w_fd >= 0:
+                os.close(w_fd)
+            if r_fd >= 0:
+                os.close(r_fd)
+        self.assertEqual(snap["percent"], 100.0)
+        self.assertIn("100.0% (10/10)", out.getvalue())
+        self.assertIn("| Done", out.getvalue())
+
+    def test_monitor_log_file_tails_until_100_and_done_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log_path = root / "batch.log"
+            out = io.StringIO()
+            step = [0]
+            clock_val = [0.0]
+
+            def fake_clock() -> float:
+                return clock_val[0]
+
+            def fake_sleep(dt: float) -> None:
+                clock_val[0] += dt
+                step[0] += 1
+                if step[0] == 1:
+                    log_path.write_text("[PROGRESS] 25.0% (25/100)\n", encoding="utf-8")
+                elif step[0] == 2:
+                    with log_path.open("a", encoding="utf-8") as fh:
+                        fh.write("[PROGRESS] 100.0% (100/100)\n")
+
+            snap = colab_helper.monitor_log_file(
+                log_path,
+                out,
+                width=10,
+                label="tail-test",
+                interval=1.0,
+                mode="lines",
+                stop_at_100=True,
+                clock=fake_clock,
+                sleeper=fake_sleep,
+            )
+            self.assertEqual(snap["percent"], 100.0)
+            text = out.getvalue()
+            self.assertIn("25.0% (25/100)", text)
+            self.assertIn("100.0% (100/100)", text)
+            self.assertIn("| Done", text)
+
+            # Done-file termination even when percentage never hits 100%
+            log_done = root / "indeterminate.log"
+            done_sentinel = root / "batch.done"
+            log_done.write_text("Epoch 2/5\n", encoding="utf-8")
+            done_step = [0]
+            out_done = io.StringIO()
+
+            def fake_sleep_done(dt: float) -> None:
+                clock_val[0] += dt
+                done_step[0] += 1
+                if done_step[0] == 1:
+                    done_sentinel.write_text("ok\n", encoding="utf-8")
+
+            snap_done = colab_helper.monitor_log_file(
+                log_done,
+                out_done,
+                width=10,
+                interval=0.5,
+                mode="lines",
+                done_file=done_sentinel,
+                clock=fake_clock,
+                sleeper=fake_sleep_done,
+            )
+            self.assertEqual(snap_done["percent"], 40.0)
+            self.assertIn("| Done", out_done.getvalue())
+
+    def test_monitor_cli_subcommand_in_process(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "done.log"
+            log_path.write_text("[PROGRESS] 100.0% (10/10)\n", encoding="utf-8")
+            stdout_buf = io.StringIO()
+            with contextlib.redirect_stdout(stdout_buf):
+                rc = colab_helper.main(
+                    ["monitor", str(log_path), "--label", "cli-test", "--stop-at-100", "--mode", "lines"]
+                )
+            self.assertEqual(rc, 0)
+            self.assertIn("[cli-test]", stdout_buf.getvalue())
+            self.assertIn("100.0% (10/10)", stdout_buf.getvalue())
+            self.assertIn("| Done", stdout_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

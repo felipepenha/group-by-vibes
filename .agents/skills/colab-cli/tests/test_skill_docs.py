@@ -149,13 +149,16 @@ class SkillDocsTests(unittest.TestCase):
             "--timeout 0",
             "PYTHONUNBUFFERED=1",
             "[PROGRESS]",
+            "colab_helper.py monitor",
             "colab_helper.py progress",
+            "set -o pipefail",
             "Do not poll with a second `colab exec`",
         ):
             self.assertIn(token, skill, f"Missing batch monitoring guidance {token!r} in SKILL.md")
 
         readme = (SKILL_DIR / "README.md").read_text(encoding="utf-8")
         self.assertIn("percentage complete", readme)
+        self.assertIn("colab_helper.py monitor", readme)
 
     def test_bundled_example_config_pyproject_and_main(self) -> None:
         example_dir = SKILL_DIR / "example"

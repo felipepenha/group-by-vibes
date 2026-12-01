@@ -3,10 +3,10 @@
   "skills": {
     "colab-cli": {
       "source": "felipepenha/agents",
-      "commit": "9e18b179ca09210e37473b011a7527d93e951e08",
+      "commit": "3053ae77c69127a7ae3fb2fb30bf7a8887b7f736",
       "sourceType": "github",
       "skillPath": ".agents/skills/colab-cli/SKILL.md",
-      "computedHash": "251530d83ebd15e3c6f92594b399624be6170c657c9fa7b7034b8fc8b52678a5"
+      "computedHash": "74f218e63de050e2a2943e4c558ebf7eb9dc0fb3cde6afc68ee10b9d1009ed90"
     }
   }
 }
