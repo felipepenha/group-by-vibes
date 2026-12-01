@@ -1,19 +1,20 @@
 ---
 name: sync-benchmark
 description: >-
-  Audits benchmark logs in `benchmark/logs/` against exported `group_by_vibes`
-  metrics and measurements, wires new evaluators into `benchmark/bird_eval.py`
+  Audits benchmark logs in `benchmark/logs/` (BIRD Mini-Dev and Spider 2.0-Lite)
+  against exported `group_by_vibes` metrics and measurements, wires new
+  evaluators into `benchmark/bird_eval.py` and `benchmark/spider2_lite_eval.py`
   when needed, re-scores model outputs with the latest package code, and updates
-  the comparative evaluation report in `benchmark/README.md`. Use when logs
+  the comparative evaluation reports in `benchmark/README.md`. Use when logs
   change, new models are evaluated, or package metrics or versions change.
 ---
 
 # Sync Benchmark (`sync-benchmark`)
 
-Keep `benchmark/logs/*_scores.json` and the comparative evaluation report in
-`benchmark/README.md` synchronized with the current `group_by_vibes` package
-evaluators, version, and benchmark logs using
-[`sync_examples.py`](./scripts/sync_examples.py).
+Keep `benchmark/logs/*_scores.json` and the comparative evaluation reports
+(**BIRD Mini-Dev** and **Spider 2.0-Lite**) in `benchmark/README.md`
+synchronized with the current `group_by_vibes` package evaluators, version, and
+benchmark logs using [`sync_examples.py`](./scripts/sync_examples.py).
 
 ## Steps
 
@@ -24,16 +25,17 @@ evaluators, version, and benchmark logs using
    ```
 
    * Checks every `compute_*` evaluator exported in
-     `src/group_by_vibes/__init__.py` against the top-level evaluator keys
-     emitted by `benchmark/bird_eval.py score`.
-   * Lists every `benchmark/logs/*.jsonl` run with row counts, model IDs,
+     `src/group_by_vibes/__init__.py` against the evaluator keys emitted by both
+     `benchmark/bird_eval.py score` and `benchmark/spider2_lite_eval.py score`.
+   * Lists every `benchmark/logs/*.jsonl` run (`bird_*.jsonl` and
+     `spider2_lite_*.jsonl`) with benchmark type, row counts, model IDs,
      dialects, probe status (`*_probe.jsonl`), and whether its `_scores.json`
      file is missing or stale.
    * If `audit` exits non-zero because a newly added package evaluator is not
-     yet wired into `benchmark/bird_eval.py`, update `run_score` in
-     `benchmark/bird_eval.py` (top-level summary and `by_difficulty`, keeping zero
-     ML imports in `score`), extend `scripts/sync_examples.py` if custom report
-     formatting is needed, and re-run `audit` until it exits `0`.
+     yet wired into `benchmark/bird_eval.py` or `benchmark/spider2_lite_eval.py`,
+     update `run_score` in both runners (keeping zero ML imports in `score`),
+     extend `scripts/sync_examples.py` if custom report formatting is needed,
+     and re-run `audit` until it exits `0`.
 
 2. **Re-score all logs and update tables (`run --update-readme`)**:
 
@@ -43,13 +45,15 @@ evaluators, version, and benchmark logs using
 
    * Re-scores `benchmark/fixtures/bird_sample.jsonl` to
      `benchmark/logs/bird_sample_scores.json` and every non-probe
-     `benchmark/logs/*.jsonl` to `benchmark/logs/<stem>_scores.json` using
-     `benchmark/bird_eval.py score`.
-   * Regenerates the Markdown tables in `benchmark/README.md` from
+     `benchmark/logs/*.jsonl` to `benchmark/logs/<stem>_scores.json`, dispatching
+     `bird_*.jsonl` to `benchmark/bird_eval.py score` and `spider2_lite_*.jsonl`
+     to `benchmark/spider2_lite_eval.py score`.
+   * Regenerates the BIRD Markdown tables in `benchmark/README.md` from
      `## Comparative Evaluation Report` (or `## Sample Evaluation Report`) up to
-     `### Key Comparative Takeaways`, grouped by `(dialect, num_rows)` cohort
-     and ordered left-to-right from greater `SQL-BLEU` to lower `SQL-BLEU`,
-     while preserving CLI usage above and prose takeaways below.
+     `### Key Comparative Takeaways`, and (when `spider2_lite_*.jsonl` logs are
+     present) regenerates `## Spider 2.0-Lite Comparative Evaluation Report`
+     (with per-dialect BigQuery / Snowflake / SQLite breakdowns), ordered
+     left-to-right from greater `SQL-BLEU` to lower `SQL-BLEU`.
 
 3. **Refresh CLI commands and prose takeaways in `benchmark/README.md`**:
 

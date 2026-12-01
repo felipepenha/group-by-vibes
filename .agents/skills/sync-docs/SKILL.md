@@ -25,7 +25,7 @@ Keep `README.md`, `mkdocs.yml`, `docs/mkdocs/`, and mirrored `docs/mkdocs/assets
 | Source of Truth | Synchronized Targets | Verified By |
 | :--- | :--- | :--- |
 | `src/group_by_vibes/__init__.py` (`__all__`) | `README.md`, `docs/mkdocs/index.md`, `docs/mkdocs/{metrics,measurements}/index.md`, dedicated evaluator pages, `mkdocs.yml` `nav:` | `sync_docs.py audit` / `verify` |
-| `benchmark/README.md` (`## Comparative Evaluation Report`) | `docs/mkdocs/benchmarks.md` (version line, Comparative Summary table, Component Matching F1 table, ordered descending by `SQL-BLEU`) | `sync_docs.py audit` / `run` / `verify` |
+| `benchmark/README.md` (`## Comparative Evaluation Report` and optional `## Spider 2.0-Lite Comparative Evaluation Report`) | `docs/mkdocs/benchmarks.md` (BIRD version line, Comparative Summary table, Component Matching F1 table, plus Spider 2.0-Lite Summary & Breakdown by Dialect tables when present, ordered descending by `SQL-BLEU`) | `sync_docs.py audit` / `run` / `verify` |
 | `docs/assets/` | `docs/mkdocs/assets/` (`banner-github-transparent.png`, `icon-256-transparent.png`, `mkdocs-favicon-64.png`) | `sync_docs.py run` / `verify` |
 | `pyproject.toml` (`requires-python`, `dependencies`, `version`) | `README.md`, `docs/mkdocs/index.md`, `docs/mkdocs/benchmarks.md` | `sync_docs.py audit` / `verify` |
 | `README.md` links & image sources | Absolute `https://github.com/felipepenha/group-by-vibes/blob/main/...` and `raw.githubusercontent.com` URLs for PyPI rendering | `sync_docs.py audit` / `verify` |

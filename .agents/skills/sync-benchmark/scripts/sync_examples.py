@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -87,11 +88,21 @@ class ScoredRun:
     num_rows: int
     rows: list[dict[str, Any]]
     scores: dict[str, Any]
+    benchmark: str = "bird"
+
+
+def _run_primary_bleu(run: ScoredRun) -> float | None:
+    if "sql_bleu" in run.scores:
+        val = run.scores["sql_bleu"].get("bleu")
+        return float(val) if val is not None else None
+    overall = run.scores.get("overall", {})
+    val = overall.get("sql_bleu_weighted")
+    return float(val) if val is not None else None
 
 
 def _run_sort_key(run: ScoredRun) -> tuple[float, str, str]:
-    bleu = run.scores.get("sql_bleu", {}).get("bleu")
-    bleu_val = float(bleu) if bleu is not None else -1.0
+    bleu = _run_primary_bleu(run)
+    bleu_val = bleu if bleu is not None else -1.0
     return (-bleu_val, run.model.lower(), run.stem)
 
 
@@ -183,12 +194,25 @@ def _expected_evaluators() -> list[str]:
     return sorted(name.removeprefix("compute_") for name in exported if name.startswith("compute_"))
 
 
-def _run_bird_score(
-    root: Path, input_path: Path, output_path: Path | None = None
+def _detect_benchmark(jsonl_path: Path, rows: Sequence[dict[str, Any]]) -> str:
+    """Identify whether a benchmark log belongs to `spider2-lite` or `bird`."""
+    if jsonl_path.stem.startswith("spider2_lite"):
+        return "spider2-lite"
+    if rows and "instance_id" in rows[0]:
+        return "spider2-lite"
+    return "bird"
+
+
+def _run_benchmark_score(
+    root: Path,
+    benchmark: str,
+    input_path: Path,
+    output_path: Path | None = None,
 ) -> dict[str, Any]:
+    script_name = "spider2_lite_eval.py" if benchmark == "spider2-lite" else "bird_eval.py"
     cmd = [
         sys.executable,
-        str(root / "benchmark" / "bird_eval.py"),
+        str(root / "benchmark" / script_name),
         "score",
         "--input",
         str(input_path),
@@ -201,8 +225,26 @@ def _run_bird_score(
     return json.loads(proc.stdout)
 
 
+def _run_bird_score(
+    root: Path, input_path: Path, output_path: Path | None = None
+) -> dict[str, Any]:
+    return _run_benchmark_score(root, "bird", input_path, output_path)
+
+
 def _score_eval_keys(payload: dict[str, Any]) -> set[str]:
-    return set(payload.keys()) - {"metadata", "by_difficulty"}
+    top_keys = set(payload.keys()) - {"metadata", "by_difficulty", "by_dialect", "overall"}
+    if top_keys:
+        return top_keys
+    by_dialect = payload.get("by_dialect")
+    if isinstance(by_dialect, dict) and by_dialect:
+        per_dialect_sets = [
+            set(entry.keys()) - {"num_rows", "dialect", "has_gold_sql"}
+            for entry in by_dialect.values()
+            if isinstance(entry, dict)
+        ]
+        if per_dialect_sets:
+            return set.intersection(*per_dialect_sets)
+    return set()
 
 
 def _inspect_log_file(
@@ -213,6 +255,7 @@ def _inspect_log_file(
     sqlglot_ver: str,
 ) -> dict[str, Any]:
     rows = _load_jsonl(jsonl_path)
+    benchmark = _detect_benchmark(jsonl_path, rows)
     models = sorted({str(r.get("model", "")) for r in rows if r.get("model")})
     dialects = sorted({normalize_dialect(str(r.get("dialect") or "sqlite")) for r in rows})
     score_path = jsonl_path.with_name(f"{jsonl_path.stem}_scores.json")
@@ -249,6 +292,7 @@ def _inspect_log_file(
     return {
         "path": str(jsonl_path.relative_to(root)),
         "stem": jsonl_path.stem,
+        "benchmark": benchmark,
         "is_probe": is_probe,
         "num_rows": len(rows),
         "models": models,
@@ -264,7 +308,7 @@ def _inspect_log_file(
 
 
 def cmd_audit(root: Path) -> int:
-    """Audit exported `group_by_vibes` evaluators against `bird_eval.py` and `benchmark/logs/`."""
+    """Audit exported evaluators against `bird_eval.py`, `spider2_lite_eval.py`, and logs."""
     gbv_ver = group_by_vibes.__version__
     sqlglot_ver = importlib.metadata.version("sqlglot")
     expected = _expected_evaluators()
@@ -273,6 +317,29 @@ def cmd_audit(root: Path) -> int:
     sample_payload = _run_bird_score(root, sample_path)
     bird_eval_keys = sorted(_score_eval_keys(sample_payload))
     unwired = sorted(set(expected) - set(bird_eval_keys))
+
+    spider2_eval_keys: list[str] = []
+    unwired_spider2: list[str] = []
+    if (root / "benchmark" / "spider2_lite_eval.py").is_file():
+        with tempfile.TemporaryDirectory() as tmpdir:
+            smoke_path = Path(tmpdir) / "spider2_lite_smoke.jsonl"
+            smoke_row = {
+                "question_id": 0,
+                "instance_id": "local001",
+                "db_id": "demo",
+                "dialect": "sqlite",
+                "question": "List user IDs.",
+                "schema": {"users": ["id"]},
+                "foreign_keys": [],
+                "gold_sql": "SELECT id FROM users",
+                "raw_completion": "```sql\nSELECT id FROM users\n```",
+                "truncated": False,
+                "model": "smoke/model",
+            }
+            smoke_path.write_text(json.dumps(smoke_row) + "\n", encoding="utf-8")
+            s2_payload = _run_benchmark_score(root, "spider2-lite", smoke_path)
+            spider2_eval_keys = sorted(_score_eval_keys(s2_payload))
+            unwired_spider2 = sorted(set(expected) - set(spider2_eval_keys))
 
     logs_dir = root / "benchmark" / "logs"
     jsonl_files = sorted(logs_dir.glob("*.jsonl")) if logs_dir.is_dir() else []
@@ -286,10 +353,12 @@ def cmd_audit(root: Path) -> int:
         "exported_evaluators": expected,
         "bird_eval_evaluators": bird_eval_keys,
         "unwired_evaluators": unwired,
+        "spider2_lite_eval_evaluators": spider2_eval_keys,
+        "unwired_spider2_lite_evaluators": unwired_spider2,
         "logs": log_reports,
     }
     print(json.dumps(report, indent=2))
-    return 1 if unwired else 0
+    return 1 if (unwired or unwired_spider2) else 0
 
 
 def _short_labels(models: Sequence[str]) -> tuple[list[str], list[str]]:
@@ -337,9 +406,14 @@ def _fmt_delta_int(val: int) -> str:
 
 
 def _dialect_display(dialect: str) -> str:
-    return {"sqlite": "SQLite", "postgres": "PostgreSQL", "mysql": "MySQL"}.get(
-        dialect, dialect.upper()
-    )
+    return {
+        "sqlite": "SQLite",
+        "postgres": "PostgreSQL",
+        "mysql": "MySQL",
+        "bigquery": "BigQuery",
+        "snowflake": "Snowflake",
+        "multi": "BigQuery / Snowflake / SQLite",
+    }.get(dialect, dialect.upper())
 
 
 def _bleu_stats(per_example: Sequence[float | None]) -> dict[str, Any]:
@@ -964,34 +1038,264 @@ def _render_cohort_report(dialect: str, num_rows: int, runs: Sequence[ScoredRun]
     return lines
 
 
-def _update_readme_markdown(readme_path: Path, generated_block: str) -> None:
-    content = readme_path.read_text(encoding="utf-8")
-    start_match = re.search(
-        r"^## (?:Comparative|Sample) Evaluation Report\b", content, flags=re.MULTILINE
-    )
-    takeaway_match = re.search(r"^### Key Comparative Takeaways\b", content, flags=re.MULTILINE)
+def _render_spider2_cohort_report(
+    dialect: str, num_rows: int, runs: Sequence[ScoredRun]
+) -> list[str]:
+    """Render a Spider 2.0-Lite comparative evaluation report block."""
+    dialect_label = _dialect_display(dialect)
+    short_labels, _ = _short_labels([r.model for r in runs])
+    first_meta = runs[0].scores["metadata"]
+    extractor = first_meta.get("extractor", "extract_fenced_or_last_sql")
+    gbv_ver = first_meta.get("group_by_vibes_version", group_by_vibes.__version__)
+    sg_ver = first_meta.get("sqlglot_version", importlib.metadata.version("sqlglot"))
 
-    if start_match and takeaway_match and takeaway_match.start() > start_match.start():
-        updated = (
-            content[: start_match.start()]
-            + generated_block.rstrip()
-            + "\n\n"
-            + content[takeaway_match.start() :]
+    models_vs = " vs. ".join(f"`{r.model}`" for r in runs)
+    reports_list = ", ".join(f"`{r.score_path.as_posix()}`" for r in runs)
+
+    all_dialects: list[str] = sorted(
+        {d for r in runs for d in r.scores.get("by_dialect", {})}
+    )
+    dialect_counts = ", ".join(
+        f"`{runs[0].scores['by_dialect'][d]['num_rows']}` {_dialect_display(d)}"
+        for d in all_dialects
+        if d in runs[0].scores.get("by_dialect", {})
+    )
+    unique_dbs = len({str(row.get("db_id", "")) for row in runs[0].rows})
+
+    lines: list[str] = [
+        f"## Spider 2.0-Lite Comparative Evaluation Report ({dialect_label}, n={num_rows})",
+        "",
+        f"Evaluation on `Spider 2.0-Lite` (`{dialect}`, `n = {num_rows}`): {models_vs}.",
+        "",
+        "### Run Metadata",
+        "",
+        f"* **Dataset & Split:** `xlang-ai/Spider2` (`spider2-lite`, `{num_rows}` rows: "
+        f"{dialect_counts} across `{unique_dbs}` databases)",
+        f"* **Models Compared:** {models_vs}",
+        f"* **Extractor & Versions:** `{extractor}`, `group_by_vibes` `{gbv_ver}`, "
+        f"`sqlglot` `{sg_ver}`",
+        f"* **Score Reports:** {reports_list}",
+        "",
+        "### Headline Comparison",
+        "",
+    ]
+
+    headers = ["Metric", *(f"`{r.model}`" for r in runs)]
+    aligns = ["---", *("---:" for _ in runs)]
+    lines.append("| " + " | ".join(headers) + " |")
+    lines.append("| " + " | ".join(aligns) + " |")
+
+    def _agg_metrics(run: ScoredRun) -> dict[str, Any]:
+        if "sql_bleu" in run.scores:
+            sb = run.scores["sql_bleu"]
+            vsr = run.scores["valid_sql_rate"]
+            em = run.scores["exact_matching"]
+            wd = run.scores["wildcard_detector"]
+            return {
+                "bleu": sb.get("bleu"),
+                "parsed": int(sb.get("parsed_count", 0)),
+                "valid_count": int(vsr.get("valid_sql_count", 0)),
+                "valid_rate": float(vsr.get("valid_sql_rate", 0.0)),
+                "em_count": int(em.get("exact_match_count", 0)),
+                "em_rate": float(em.get("exact_match", 0.0)),
+                "wild_count": int(wd.get("wildcard_count", 0)),
+                "wild_parsed": int(wd.get("parsed_count", 0)),
+                "wild_rate": wd.get("wildcard_rate"),
+                "trunc": int(run.scores["metadata"].get("truncated_count", 0)),
+            }
+        ov = run.scores.get("overall", {})
+        return {
+            "bleu": ov.get("sql_bleu_weighted"),
+            "parsed": int(ov.get("sql_bleu_parsed_count", 0)),
+            "valid_count": int(ov.get("valid_sql_count", 0)),
+            "valid_rate": float(ov.get("valid_sql_rate", 0.0)),
+            "em_count": int(ov.get("exact_match_count", 0)),
+            "em_rate": float(ov.get("exact_match", 0.0)),
+            "wild_count": int(ov.get("wildcard_count", 0)),
+            "wild_parsed": int(ov.get("wildcard_parsed_count", 0)),
+            "wild_rate": ov.get("wildcard_rate"),
+            "trunc": int(run.scores["metadata"].get("truncated_count", 0)),
+        }
+
+    aggs = [_agg_metrics(r) for r in runs]
+    lines.append(
+        "| **SQL-BLEU** | "
+        + " | ".join(f"`{a['bleu']:.4f}`" if a["bleu"] is not None else "`n/a`" for a in aggs)
+        + " |"
+    )
+    lines.append(
+        "| **Parsed Queries (SQL-BLEU)** | "
+        + " | ".join(
+            f"`{a['parsed']}/{r.num_rows}` (`{a['parsed'] / r.num_rows * 100:.1f}%`)"
+            for a, r in zip(aggs, runs, strict=True)
         )
-    elif start_match:
-        updated = content[: start_match.start()] + generated_block.rstrip() + "\n"
-    else:
-        updated = (
-            content.rstrip()
-            + "\n\n"
-            + generated_block.rstrip()
-            + "\n\n### Key Comparative Takeaways\n\n* Update takeaways based on the tables above.\n"
+        + " |"
+    )
+    lines.append(
+        "| **Exact Match Accuracy** | "
+        + " | ".join(
+            f"`{a['em_rate'] * 100:.1f}%` (`{a['em_count']}/{r.num_rows}`)"
+            for a, r in zip(aggs, runs, strict=True)
         )
-    readme_path.write_text(updated, encoding="utf-8")
+        + " |"
+    )
+    lines.append(
+        "| **Valid SQL Rate** | "
+        + " | ".join(
+            f"`{a['valid_rate'] * 100:.1f}%` (`{a['valid_count']}/{r.num_rows}`)"
+            for a, r in zip(aggs, runs, strict=True)
+        )
+        + " |"
+    )
+    lines.append(
+        "| **Wildcard Rate (`SELECT *`)** | "
+        + " | ".join(
+            (
+                f"`{a['wild_rate'] * 100:.1f}%` (`{a['wild_count']}/{a['wild_parsed']}`)"
+                if a["wild_rate"] is not None
+                else "`n/a`"
+            )
+            for a in aggs
+        )
+        + " |"
+    )
+    lines.append(
+        "| **Truncated Completions** | " + " | ".join(f"`{a['trunc']}`" for a in aggs) + " |"
+    )
+
+    if all_dialects:
+        lines.extend(["", "### Breakdown by Dialect", ""])
+        d_headers = ["Dialect", "Rows"]
+        for lbl in short_labels:
+            d_headers.append(f"{lbl} SQL-BLEU")
+        for lbl in short_labels:
+            d_headers.append(f"{lbl} Valid SQL")
+        for lbl in short_labels:
+            d_headers.append(f"{lbl} Exact Match")
+        lines.append("| " + " | ".join(d_headers) + " |")
+        d_aligns = ["---", "---:", *("---:" for _ in range(3 * len(runs)))]
+        lines.append("| " + " | ".join(d_aligns) + " |")
+        for d in all_dialects:
+            d_rows = runs[0].scores.get("by_dialect", {}).get(d, {}).get("num_rows", 0)
+            row_cells = [f"`{d}`", str(d_rows)]
+            for r in runs:
+                entry = r.scores.get("by_dialect", {}).get(d, {})
+                bval = entry.get("sql_bleu", {}).get("bleu")
+                row_cells.append(f"`{bval:.4f}`" if bval is not None else "`n/a`")
+            for r in runs:
+                entry = r.scores.get("by_dialect", {}).get(d, {})
+                vsr = entry.get("valid_sql_rate", {})
+                rate = vsr.get("valid_sql_rate")
+                cnt = vsr.get("valid_sql_count", 0)
+                row_cells.append(f"`{rate * 100:.1f}%` (`{cnt}`)" if rate is not None else "`n/a`")
+            for r in runs:
+                entry = r.scores.get("by_dialect", {}).get(d, {})
+                em = entry.get("exact_matching", {})
+                rate = em.get("exact_match")
+                cnt = em.get("exact_match_count", 0)
+                row_cells.append(f"`{rate * 100:.1f}%` (`{cnt}`)" if rate is not None else "`n/a`")
+            lines.append("| " + " | ".join(row_cells) + " |")
+
+    # Aggregated failure counts across dialects
+    lines.extend(["", "### Failure Breakdown (`valid_sql_rate.failure_counts`)", ""])
+    lines.append("| Failure Reason | " + " | ".join(f"`{r.model}`" for r in runs) + " |")
+    lines.append("| --- | " + " | ".join("---:" for _ in runs) + " |")
+    per_run_failures: list[Counter[str]] = []
+    for r in runs:
+        counts: Counter[str] = Counter()
+        if "valid_sql_rate" in r.scores:
+            counts.update(r.scores["valid_sql_rate"].get("failure_counts", {}))
+        else:
+            for d_entry in r.scores.get("by_dialect", {}).values():
+                counts.update(d_entry.get("valid_sql_rate", {}).get("failure_counts", {}))
+        per_run_failures.append(counts)
+    for reason in FAILURE_KEY_ORDER:
+        cells = " | ".join(f"`{c.get(reason, 0)}`" for c in per_run_failures)
+        lines.append(f"| `{reason}` | {cells} |")
+
+    return lines
+
+
+def _update_readme_markdown(
+    readme_path: Path,
+    bird_block: str,
+    spider2_block: str = "",
+) -> None:
+    content = readme_path.read_text(encoding="utf-8")
+    if bird_block:
+        start_match = re.search(
+            r"^## (?:Comparative|Sample) Evaluation Report\b", content, flags=re.MULTILINE
+        )
+        takeaway_match = re.search(
+            r"^### Key Comparative Takeaways\b", content, flags=re.MULTILINE
+        )
+        if start_match and takeaway_match and takeaway_match.start() > start_match.start():
+            content = (
+                content[: start_match.start()]
+                + bird_block.rstrip()
+                + "\n\n"
+                + content[takeaway_match.start() :]
+            )
+        elif start_match:
+            content = content[: start_match.start()] + bird_block.rstrip() + "\n"
+        else:
+            content = (
+                content.rstrip()
+                + "\n\n"
+                + bird_block.rstrip()
+                + "\n\n### Key Comparative Takeaways\n\n"
+                + "* Update takeaways based on the tables above.\n"
+            )
+
+    if spider2_block:
+        s2_start = re.search(
+            r"^## Spider 2\.0-Lite Comparative Evaluation Report\b", content, flags=re.MULTILINE
+        )
+        if s2_start:
+            rest = content[s2_start.start() :]
+            s2_takeaway = re.search(
+                r"^### Spider 2\.0-Lite Takeaways\b", rest, flags=re.MULTILINE
+            )
+            next_h2 = re.search(r"^## ", rest[3:], flags=re.MULTILINE)
+            if s2_takeaway and (not next_h2 or s2_takeaway.start() < 3 + next_h2.start()):
+                end_pos = s2_start.start() + s2_takeaway.start()
+                content = (
+                    content[: s2_start.start()]
+                    + spider2_block.rstrip()
+                    + "\n\n"
+                    + content[end_pos:]
+                )
+            elif next_h2:
+                end_pos = s2_start.start() + 3 + next_h2.start()
+                content = (
+                    content[: s2_start.start()]
+                    + spider2_block.rstrip()
+                    + "\n\n"
+                    + content[end_pos:]
+                )
+            else:
+                content = content[: s2_start.start()] + spider2_block.rstrip() + "\n"
+        else:
+            comp_match = re.search(
+                r"^## Comparison with Official BIRD Benchmark Evaluation\b",
+                content,
+                flags=re.MULTILINE,
+            )
+            if comp_match:
+                content = (
+                    content[: comp_match.start()]
+                    + spider2_block.rstrip()
+                    + "\n\n"
+                    + content[comp_match.start() :]
+                )
+            else:
+                content = content.rstrip() + "\n\n" + spider2_block.rstrip() + "\n"
+
+    readme_path.write_text(content, encoding="utf-8")
 
 
 def cmd_run(root: Path, *, update_readme: bool, include_probes: bool) -> int:
-    """Re-score fixture + logs via `bird_eval.py` and optionally update `benchmark/README.md`."""
+    """Re-score fixture + BIRD/Spider 2.0-Lite logs and optionally update `benchmark/README.md`."""
     sample_in = root / "benchmark" / "fixtures" / "bird_sample.jsonl"
     sample_out = root / "benchmark" / "logs" / "bird_sample_scores.json"
     _run_bird_score(root, sample_in, sample_out)
@@ -1003,13 +1307,17 @@ def cmd_run(root: Path, *, update_readme: bool, include_probes: bool) -> int:
     for jsonl_path in jsonl_files:
         if jsonl_path.stem.endswith("_probe") and not include_probes:
             continue
-        score_path = jsonl_path.with_name(f"{jsonl_path.stem}_scores.json")
-        scores = _run_bird_score(root, jsonl_path, score_path)
         rows = _load_jsonl(jsonl_path)
         if not rows:
             continue
-        dialect = normalize_dialect(str(scores["metadata"]["dialect"]))
+        benchmark = _detect_benchmark(jsonl_path, rows)
+        score_path = jsonl_path.with_name(f"{jsonl_path.stem}_scores.json")
+        scores = _run_benchmark_score(root, benchmark, jsonl_path, score_path)
+        raw_dialect = str(scores["metadata"]["dialect"])
+        dialect = raw_dialect if raw_dialect == "multi" else normalize_dialect(raw_dialect)
         model = str(rows[0].get("model") or jsonl_path.stem)
+        if rows[0].get("enable_thinking") is False:
+            model = f"{model} (thinking off)"
         runs.append(
             ScoredRun(
                 stem=jsonl_path.stem,
@@ -1020,31 +1328,49 @@ def cmd_run(root: Path, *, update_readme: bool, include_probes: bool) -> int:
                 num_rows=len(rows),
                 rows=rows,
                 scores=scores,
+                benchmark=benchmark,
             )
         )
 
-    cohorts: dict[tuple[str, int], list[ScoredRun]] = defaultdict(list)
+    bird_cohorts: dict[tuple[str, int], list[ScoredRun]] = defaultdict(list)
+    spider2_cohorts: dict[tuple[str, int], list[ScoredRun]] = defaultdict(list)
     for run in runs:
-        cohorts[(run.dialect, run.num_rows)].append(run)
+        if run.benchmark == "spider2-lite":
+            spider2_cohorts[(run.dialect, run.num_rows)].append(run)
+        else:
+            bird_cohorts[(run.dialect, run.num_rows)].append(run)
 
-    rendered_blocks: list[str] = []
+    bird_blocks: list[str] = []
     for (dialect, num_rows), cohort_runs in sorted(
-        cohorts.items(), key=lambda item: (item[0][0], -item[0][1])
+        bird_cohorts.items(), key=lambda item: (item[0][0], -item[0][1])
     ):
         cohort_runs_sorted = sorted(cohort_runs, key=_run_sort_key)
-        rendered_blocks.append(
-            "\n".join(_render_cohort_report(dialect, num_rows, cohort_runs_sorted))
+        bird_blocks.append("\n".join(_render_cohort_report(dialect, num_rows, cohort_runs_sorted)))
+
+    spider2_blocks: list[str] = []
+    for (dialect, num_rows), cohort_runs in sorted(
+        spider2_cohorts.items(), key=lambda item: (item[0][0], -item[0][1])
+    ):
+        cohort_runs_sorted = sorted(cohort_runs, key=_run_sort_key)
+        spider2_blocks.append(
+            "\n".join(_render_spider2_cohort_report(dialect, num_rows, cohort_runs_sorted))
         )
 
-    full_block = "\n\n".join(rendered_blocks)
+    bird_block = "\n\n".join(bird_blocks)
+    spider2_block = "\n\n".join(spider2_blocks)
+    total_cohorts = len(bird_cohorts) + len(spider2_cohorts)
     if update_readme:
-        _update_readme_markdown(root / "benchmark" / "README.md", full_block)
+        _update_readme_markdown(
+            root / "benchmark" / "README.md",
+            bird_block,
+            spider2_block=spider2_block,
+        )
         print(
             f"Updated benchmark/README.md across {len(runs)} log run(s) "
-            f"and {len(cohorts)} cohort(s); refreshed {sample_out.relative_to(root)}."
+            f"and {total_cohorts} cohort(s); refreshed {sample_out.relative_to(root)}."
         )
     else:
-        print(full_block)
+        print("\n\n".join(b for b in (bird_block, spider2_block) if b))
     return 0
 
 

@@ -76,6 +76,25 @@ class ExampleReportTables:
 
 
 @dataclass(frozen=True)
+class Spider2ReportTables:
+    """Parsed Spider 2.0-Lite summary metadata and tables from `benchmark/README.md`."""
+
+    extractor: str
+    gbv_version: str
+    sqlglot_version: str
+    headline_table: str
+    dialect_table: str | None
+
+    @property
+    def version_line(self) -> str:
+        return (
+            f"Evaluated with `{self.extractor}`, "
+            f"`group_by_vibes` `{self.gbv_version}`, "
+            f"and `sqlglot` `{self.sqlglot_version}`:"
+        )
+
+
+@dataclass(frozen=True)
 class AuditSummary:
     """Result of auditing documentation surfaces against the package and logs."""
 
@@ -232,6 +251,49 @@ def parse_example_report_tables(examples_readme_text: str) -> ExampleReportTable
     )
 
 
+def parse_spider2_report_tables(examples_readme_text: str) -> Spider2ReportTables | None:
+    """Parse optional Spider 2.0-Lite comparative report tables from `benchmark/README.md`."""
+    report_match = re.search(
+        r"^## Spider 2\.0-Lite Comparative Evaluation Report\b",
+        examples_readme_text,
+        flags=re.MULTILINE,
+    )
+    if not report_match:
+        return None
+    section = examples_readme_text[report_match.start() :]
+    next_h2 = re.search(r"^## ", section[3:], flags=re.MULTILINE)
+    if next_h2:
+        section = section[: 3 + next_h2.start()]
+
+    ver_match = EXTRACTOR_VERSIONS_RE.search(section)
+    if not ver_match:
+        raise ValueError(
+            "Missing `* **Extractor & Versions:**` line under "
+            "`## Spider 2.0-Lite Comparative Evaluation Report`."
+        )
+    extractor, gbv_version, sqlglot_version = ver_match.groups()
+
+    raw_headline = _extract_heading_table(section, "### Headline Comparison")
+    headline_table = "\n".join(
+        [raw_headline[0], _with_left_aligned_first_col(raw_headline[1]), *raw_headline[2:]]
+    )
+
+    dialect_table: str | None = None
+    if "### Breakdown by Dialect" in section:
+        raw_dialect = _extract_heading_table(section, "### Breakdown by Dialect")
+        dialect_table = "\n".join(
+            [raw_dialect[0], _with_left_aligned_first_col(raw_dialect[1]), *raw_dialect[2:]]
+        )
+
+    return Spider2ReportTables(
+        extractor=extractor,
+        gbv_version=gbv_version,
+        sqlglot_version=sqlglot_version,
+        headline_table=headline_table,
+        dialect_table=dialect_table,
+    )
+
+
 def _extract_markdown_subsection(text: str, start_prefix: str, end_prefix: str) -> str:
     """Return text between `start_prefix` and the next heading starting with `end_prefix`."""
     start_match = re.search(rf"^{re.escape(start_prefix)}.*$", text, flags=re.MULTILINE)
@@ -286,7 +348,7 @@ def _check_sql_bleu_ordering(
                 f"by SQL-BLEU (`{m0}`={b0:.4f} precedes `{m1}`={b1:.4f})."
             )
 
-    expected_models = [model for model, _ in model_bleus]
+    expected_models = [re.sub(r"\s*\([^)]*\)$", "", model) for model, _ in model_bleus]
     expected_model_set = set(expected_models)
 
     reports_match = re.search(
@@ -565,6 +627,32 @@ def collect_issues(repo_root: Path, *, check_snippets: bool = True) -> AuditSumm
                 "with benchmark/README.md."
             )
         issues.extend(_check_sql_bleu_ordering(examples_readme_text, parsed_report))
+
+        spider2_report = parse_spider2_report_tables(examples_readme_text)
+        if spider2_report is not None:
+            if pyproject_ver and spider2_report.gbv_version != pyproject_ver:
+                issues.append(
+                    f"benchmark/README.md (Spider 2.0-Lite): version `{spider2_report.gbv_version}`"
+                    f" != `pyproject.toml` version `{pyproject_ver}`."
+                )
+            if spider2_report.sqlglot_version != installed_sqlglot:
+                issues.append(
+                    f"benchmark/README.md (Spider 2.0-Lite): sqlglot version "
+                    f"`{spider2_report.sqlglot_version}` != installed `{installed_sqlglot}`."
+                )
+            if spider2_report.headline_table not in benchmarks_text:
+                issues.append(
+                    "docs/mkdocs/benchmarks.md: Spider 2.0-Lite Summary table out of sync "
+                    "with benchmark/README.md."
+                )
+            if (
+                spider2_report.dialect_table is not None
+                and spider2_report.dialect_table not in benchmarks_text
+            ):
+                issues.append(
+                    "docs/mkdocs/benchmarks.md: Spider 2.0-Lite Breakdown by Dialect table "
+                    "out of sync with benchmark/README.md."
+                )
     except ValueError as exc:
         issues.append(str(exc))
 
@@ -647,7 +735,9 @@ def sync_benchmarks_and_assets(repo_root: Path) -> list[str]:
     examples_readme_path = repo_root / "benchmark" / "README.md"
     benchmarks_path = repo_root / "docs" / "mkdocs" / "benchmarks.md"
 
-    parsed = parse_example_report_tables(examples_readme_path.read_text(encoding="utf-8"))
+    examples_readme_text = examples_readme_path.read_text(encoding="utf-8")
+    parsed = parse_example_report_tables(examples_readme_text)
+    spider2_parsed = parse_spider2_report_tables(examples_readme_text)
     original = benchmarks_path.read_text(encoding="utf-8")
 
     updated, ver_subs = re.subn(
@@ -668,6 +758,37 @@ def sync_benchmarks_and_assets(repo_root: Path) -> list[str]:
     updated = _replace_markdown_table_after_heading(
         updated, "### Component Matching F1", parsed.component_table
     )
+
+    if spider2_parsed is not None:
+        s2_section_lines = [
+            "## Spider 2.0-Lite Summary (BigQuery / Snowflake / SQLite)",
+            "",
+            spider2_parsed.version_line,
+            "",
+            spider2_parsed.headline_table,
+        ]
+        if spider2_parsed.dialect_table is not None:
+            s2_section_lines.extend(
+                ["", "### Breakdown by Dialect (`spider2-lite`)", "", spider2_parsed.dialect_table]
+            )
+        s2_block = "\n".join(s2_section_lines) + "\n"
+        s2_heading = re.search(
+            r"^## Spider 2\.0-Lite Summary\b", updated, flags=re.MULTILINE
+        )
+        if s2_heading:
+            rest = updated[s2_heading.start() :]
+            next_h2 = re.search(r"^## ", rest[3:], flags=re.MULTILINE)
+            if next_h2:
+                updated = (
+                    updated[: s2_heading.start()]
+                    + s2_block
+                    + "\n"
+                    + rest[3 + next_h2.start() :]
+                )
+            else:
+                updated = updated[: s2_heading.start()] + s2_block
+        else:
+            updated = updated.rstrip() + "\n\n---\n\n" + s2_block
 
     if updated != original:
         benchmarks_path.write_text(updated, encoding="utf-8")
