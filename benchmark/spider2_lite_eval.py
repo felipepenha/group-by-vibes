@@ -40,6 +40,14 @@ from group_by_vibes import (
 from group_by_vibes.dialects import primary_identifier_delimiter
 
 SPIDER2_ARCHIVE_URL = "https://github.com/xlang-ai/Spider2/archive/refs/heads/main.tar.gz"
+
+_CSV_FIELD_LIMIT = sys.maxsize
+while _CSV_FIELD_LIMIT > 0:
+    try:
+        csv.field_size_limit(_CSV_FIELD_LIMIT)
+        break
+    except OverflowError:
+        _CSV_FIELD_LIMIT //= 10
 DEFAULT_CACHE_DIR = Path.home() / ".cache" / "group-by-vibes" / "spider2-lite"
 DEFAULT_MODEL = "Qwen/Qwen2.5-Coder-3B-Instruct"
 DEFAULT_VLLM_CHUNK_SIZE = 32
