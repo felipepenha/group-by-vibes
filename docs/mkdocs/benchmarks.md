@@ -50,3 +50,26 @@ Every single one of the **`500/500` (`100.0%`)** gold SQLite queries in `bird_mi
 
 !!! info "Bug Fix Visible in Real Numbers"
     In upstream `taoyds/spider/evaluation.py:604-605`, `IUEN` across all ten models (and `cte` across eight of the ten models, with `0.2%`–`17.6%` CTE rate vs. `30.0%` in gold) would have reported **`1.000`** because `precision = 0.0` and `recall = 0.0` despite emitted `CTE` or `IUEN` clauses. Fixing the zero-match F1 condition reports the true **`0.000`** score while `OmniSQL-14B` (`26.6%` CTE rate) records `0.007` and `OmniSQL-32B` (`23.4%` CTE rate) records `0.014`.
+
+---
+
+## Spider 2.0-Lite Summary (BigQuery / Snowflake / SQLite)
+
+Evaluated with `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.0`, and `sqlglot` `30.33.0`:
+
+| Metric | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-32B` | `Qwen/Qwen3.8-27B (thinking off)` | `seeklhy/OmniSQL-14B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Qwen/Qwen2.5-Coder-3B-Instruct` | `griffith-bigdata/FINER-SQL-3B-v2` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **SQL-BLEU** | `0.1401` | `0.1304` | `0.1303` | `0.1237` | `0.1203` | `0.0940` | `0.0908` | `0.0820` | `0.0658` | `0.0606` |
+| **Parsed Queries (SQL-BLEU)** | `246/250` (`98.4%`) | `243/250` (`97.2%`) | `231/250` (`92.4%`) | `237/250` (`94.8%`) | `215/250` (`86.0%`) | `238/250` (`95.2%`) | `241/250` (`96.4%`) | `238/250` (`95.2%`) | `234/250` (`93.6%`) | `223/250` (`89.2%`) |
+| **Exact Match Accuracy** | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) |
+| **Valid SQL Rate** | `44.4%` (`111/250`) | `48.0%` (`120/250`) | `56.0%` (`140/250`) | `42.8%` (`107/250`) | `35.6%` (`89/250`) | `38.4%` (`96/250`) | `50.0%` (`125/250`) | `38.0%` (`95/250`) | `27.6%` (`69/250`) | `42.0%` (`105/250`) |
+| **Wildcard Rate (`SELECT *`)** | `1.2%` (`3/246`) | `0.8%` (`2/243`) | `3.5%` (`8/231`) | `0.8%` (`2/237`) | `7.9%` (`17/215`) | `2.9%` (`7/238`) | `2.1%` (`5/241`) | `1.3%` (`3/238`) | `0.4%` (`1/234`) | `0.9%` (`2/223`) |
+| **Truncated Completions** | `1` | `7` | `43` | `9` | `20` | `1` | `17` | `3` | `12` | `18` |
+
+### Breakdown by Dialect (`spider2-lite`)
+
+| Dialect | Rows | Qwen2.5-Coder-32B-Instruct SQL-BLEU | OmniSQL-32B SQL-BLEU | Qwen3.8-27B (thinking off) SQL-BLEU | OmniSQL-14B SQL-BLEU | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) SQL-BLEU | Qwen-2.5-coder-Arctic-ExCoT-32B SQL-BLEU | Arctic-Text2SQL-R1-7B SQL-BLEU | Qwen2.5-Coder-7B-Instruct SQL-BLEU | Qwen2.5-Coder-3B-Instruct SQL-BLEU | FINER-SQL-3B-v2 SQL-BLEU | Qwen2.5-Coder-32B-Instruct Valid SQL | OmniSQL-32B Valid SQL | Qwen3.8-27B (thinking off) Valid SQL | OmniSQL-14B Valid SQL | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) Valid SQL | Qwen-2.5-coder-Arctic-ExCoT-32B Valid SQL | Arctic-Text2SQL-R1-7B Valid SQL | Qwen2.5-Coder-7B-Instruct Valid SQL | Qwen2.5-Coder-3B-Instruct Valid SQL | FINER-SQL-3B-v2 Valid SQL | Qwen2.5-Coder-32B-Instruct Exact Match | OmniSQL-32B Exact Match | Qwen3.8-27B (thinking off) Exact Match | OmniSQL-14B Exact Match | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) Exact Match | Qwen-2.5-coder-Arctic-ExCoT-32B Exact Match | Arctic-Text2SQL-R1-7B Exact Match | Qwen2.5-Coder-7B-Instruct Exact Match | Qwen2.5-Coder-3B-Instruct Exact Match | FINER-SQL-3B-v2 Exact Match |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bigquery` | 142 | `0.1709` | `0.1626` | `0.1429` | `0.1551` | `0.1243` | `0.1223` | `0.1083` | `0.1028` | `0.0800` | `0.0754` | `57.7%` (`82`) | `64.8%` (`92`) | `61.3%` (`87`) | `55.6%` (`79`) | `47.2%` (`67`) | `47.9%` (`68`) | `65.5%` (`93`) | `54.2%` (`77`) | `38.0%` (`54`) | `57.0%` (`81`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) |
+| `snowflake` | 84 | `0.0871` | `0.0706` | `0.1044` | `0.0704` | `0.1013` | `0.0491` | `0.0538` | `0.0459` | `0.0491` | `0.0338` | `17.9%` (`15`) | `14.3%` (`12`) | `44.0%` (`37`) | `14.3%` (`12`) | `10.7%` (`9`) | `13.1%` (`11`) | `15.5%` (`13`) | `7.1%` (`6`) | `4.8%` (`4`) | `11.9%` (`10`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) |
+| `sqlite` | 24 | `0.1446` | `0.1464` | `0.1486` | `0.1311` | `0.1556` | `0.0853` | `0.1143` | `0.0813` | `0.0362` | `0.0596` | `58.3%` (`14`) | `66.7%` (`16`) | `66.7%` (`16`) | `66.7%` (`16`) | `54.2%` (`13`) | `70.8%` (`17`) | `79.2%` (`19`) | `50.0%` (`12`) | `45.8%` (`11`) | `58.3%` (`14`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) |

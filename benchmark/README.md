@@ -317,3 +317,81 @@ Official BIRD leaderboards rely predominantly on **Execution Accuracy (EX)**. Wh
 3. **Detection of False Positives from Data Coincidences:**
    * In execution-only evaluation, a query with divergent logic (e.g., selecting the wrong column or omitting a join condition) can accidentally return the same result table on small, empty, or unconstrained database subsets (spurious execution matches).
    * Combining AST structural metrics (`SQL-BLEU` and `ExactMatching`) with EX provides high-confidence verification that the generated query matches the target intent in both form and function.
+
+## Spider 2.0-Lite Comparative Evaluation Report (BigQuery / Snowflake / SQLite, n=250)
+
+Evaluation on `Spider 2.0-Lite` (`multi`, `n = 250`): `Qwen/Qwen2.5-Coder-32B-Instruct` vs. `seeklhy/OmniSQL-32B` vs. `Qwen/Qwen3.8-27B (thinking off)` vs. `seeklhy/OmniSQL-14B` vs. `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` vs. `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` vs. `Snowflake/Arctic-Text2SQL-R1-7B` vs. `Qwen/Qwen2.5-Coder-7B-Instruct` vs. `Qwen/Qwen2.5-Coder-3B-Instruct` vs. `griffith-bigdata/FINER-SQL-3B-v2`.
+
+### Run Metadata
+
+* **Dataset & Split:** `xlang-ai/Spider2` (`spider2-lite`, `250` rows: `142` BigQuery, `84` Snowflake, `24` SQLite across `105` databases)
+* **Models Compared:** `Qwen/Qwen2.5-Coder-32B-Instruct` vs. `seeklhy/OmniSQL-32B` vs. `Qwen/Qwen3.8-27B (thinking off)` vs. `seeklhy/OmniSQL-14B` vs. `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` vs. `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` vs. `Snowflake/Arctic-Text2SQL-R1-7B` vs. `Qwen/Qwen2.5-Coder-7B-Instruct` vs. `Qwen/Qwen2.5-Coder-3B-Instruct` vs. `griffith-bigdata/FINER-SQL-3B-v2`
+* **Extractor & Versions:** `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.0`, `sqlglot` `30.33.0`
+* **Score Reports:** `benchmark/logs/spider2_lite_qwen_coder_32b_scores.json`, `benchmark/logs/spider2_lite_omnisql_32b_scores.json`, `benchmark/logs/spider2_lite_qwen3_8_27b_no_think_scores.json`, `benchmark/logs/spider2_lite_omnisql_14b_scores.json`, `benchmark/logs/spider2_lite_dory_4b_no_think_scores.json`, `benchmark/logs/spider2_lite_arctic_excot_32b_scores.json`, `benchmark/logs/spider2_lite_arctic_text2sql_r1_7b_scores.json`, `benchmark/logs/spider2_lite_qwen_7b_scores.json`, `benchmark/logs/spider2_lite_qwen_3b_scores.json`, `benchmark/logs/spider2_lite_finer_sql_3b_scores.json`
+
+### Headline Comparison
+
+| Metric | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-32B` | `Qwen/Qwen3.8-27B (thinking off)` | `seeklhy/OmniSQL-14B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Qwen/Qwen2.5-Coder-3B-Instruct` | `griffith-bigdata/FINER-SQL-3B-v2` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **SQL-BLEU** | `0.1401` | `0.1304` | `0.1303` | `0.1237` | `0.1203` | `0.0940` | `0.0908` | `0.0820` | `0.0658` | `0.0606` |
+| **Parsed Queries (SQL-BLEU)** | `246/250` (`98.4%`) | `243/250` (`97.2%`) | `231/250` (`92.4%`) | `237/250` (`94.8%`) | `215/250` (`86.0%`) | `238/250` (`95.2%`) | `241/250` (`96.4%`) | `238/250` (`95.2%`) | `234/250` (`93.6%`) | `223/250` (`89.2%`) |
+| **Exact Match Accuracy** | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) | `0.0%` (`0/250`) |
+| **Valid SQL Rate** | `44.4%` (`111/250`) | `48.0%` (`120/250`) | `56.0%` (`140/250`) | `42.8%` (`107/250`) | `35.6%` (`89/250`) | `38.4%` (`96/250`) | `50.0%` (`125/250`) | `38.0%` (`95/250`) | `27.6%` (`69/250`) | `42.0%` (`105/250`) |
+| **Wildcard Rate (`SELECT *`)** | `1.2%` (`3/246`) | `0.8%` (`2/243`) | `3.5%` (`8/231`) | `0.8%` (`2/237`) | `7.9%` (`17/215`) | `2.9%` (`7/238`) | `2.1%` (`5/241`) | `1.3%` (`3/238`) | `0.4%` (`1/234`) | `0.9%` (`2/223`) |
+| **Truncated Completions** | `1` | `7` | `43` | `9` | `20` | `1` | `17` | `3` | `12` | `18` |
+
+### Breakdown by Dialect
+
+| Dialect | Rows | Qwen2.5-Coder-32B-Instruct SQL-BLEU | OmniSQL-32B SQL-BLEU | Qwen3.8-27B (thinking off) SQL-BLEU | OmniSQL-14B SQL-BLEU | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) SQL-BLEU | Qwen-2.5-coder-Arctic-ExCoT-32B SQL-BLEU | Arctic-Text2SQL-R1-7B SQL-BLEU | Qwen2.5-Coder-7B-Instruct SQL-BLEU | Qwen2.5-Coder-3B-Instruct SQL-BLEU | FINER-SQL-3B-v2 SQL-BLEU | Qwen2.5-Coder-32B-Instruct Valid SQL | OmniSQL-32B Valid SQL | Qwen3.8-27B (thinking off) Valid SQL | OmniSQL-14B Valid SQL | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) Valid SQL | Qwen-2.5-coder-Arctic-ExCoT-32B Valid SQL | Arctic-Text2SQL-R1-7B Valid SQL | Qwen2.5-Coder-7B-Instruct Valid SQL | Qwen2.5-Coder-3B-Instruct Valid SQL | FINER-SQL-3B-v2 Valid SQL | Qwen2.5-Coder-32B-Instruct Exact Match | OmniSQL-32B Exact Match | Qwen3.8-27B (thinking off) Exact Match | OmniSQL-14B Exact Match | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) Exact Match | Qwen-2.5-coder-Arctic-ExCoT-32B Exact Match | Arctic-Text2SQL-R1-7B Exact Match | Qwen2.5-Coder-7B-Instruct Exact Match | Qwen2.5-Coder-3B-Instruct Exact Match | FINER-SQL-3B-v2 Exact Match |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bigquery` | 142 | `0.1709` | `0.1626` | `0.1429` | `0.1551` | `0.1243` | `0.1223` | `0.1083` | `0.1028` | `0.0800` | `0.0754` | `57.7%` (`82`) | `64.8%` (`92`) | `61.3%` (`87`) | `55.6%` (`79`) | `47.2%` (`67`) | `47.9%` (`68`) | `65.5%` (`93`) | `54.2%` (`77`) | `38.0%` (`54`) | `57.0%` (`81`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) |
+| `snowflake` | 84 | `0.0871` | `0.0706` | `0.1044` | `0.0704` | `0.1013` | `0.0491` | `0.0538` | `0.0459` | `0.0491` | `0.0338` | `17.9%` (`15`) | `14.3%` (`12`) | `44.0%` (`37`) | `14.3%` (`12`) | `10.7%` (`9`) | `13.1%` (`11`) | `15.5%` (`13`) | `7.1%` (`6`) | `4.8%` (`4`) | `11.9%` (`10`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) |
+| `sqlite` | 24 | `0.1446` | `0.1464` | `0.1486` | `0.1311` | `0.1556` | `0.0853` | `0.1143` | `0.0813` | `0.0362` | `0.0596` | `58.3%` (`14`) | `66.7%` (`16`) | `66.7%` (`16`) | `66.7%` (`16`) | `54.2%` (`13`) | `70.8%` (`17`) | `79.2%` (`19`) | `50.0%` (`12`) | `45.8%` (`11`) | `58.3%` (`14`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) | `0.0%` (`0`) |
+
+### Failure Breakdown (`valid_sql_rate.failure_counts`)
+
+| Failure Reason | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-32B` | `Qwen/Qwen3.8-27B (thinking off)` | `seeklhy/OmniSQL-14B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Qwen/Qwen2.5-Coder-3B-Instruct` | `griffith-bigdata/FINER-SQL-3B-v2` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `unknown_column` | `75` | `70` | `47` | `72` | `78` | `87` | `74` | `93` | `115` | `72` |
+| `syntax_error` | `4` | `7` | `18` | `13` | `34` | `2` | `8` | `12` | `15` | `18` |
+| `unknown_table` | `60` | `53` | `44` | `58` | `48` | `55` | `42` | `50` | `50` | `46` |
+| `multi_statement` | `0` | `0` | `0` | `0` | `1` | `0` | `1` | `0` | `1` | `6` |
+| `extraction_failed` | `0` | `0` | `0` | `0` | `0` | `10` | `0` | `0` | `0` | `2` |
+| `extraction_error` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
+| `empty_input` | `0` | `0` | `1` | `0` | `0` | `0` | `0` | `0` | `0` | `1` |
+| `command_fallback` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
+
+### Key Comparative Takeaways
+
+1. **Top `SQL-BLEU` vs. top `Valid SQL Rate` split across models:** `Qwen/Qwen2.5-Coder-32B-Instruct` leads overall `SQL-BLEU` (`0.1401`, `246/250` parsed, `1` truncation), followed by `seeklhy/OmniSQL-32B` (`0.1304`) and `Qwen/Qwen3.8-27B (thinking off)` (`0.1303`), while `Qwen/Qwen3.8-27B (thinking off)` leads overall `Valid SQL Rate` (`56.0%`, `140/250`), ahead of `Snowflake/Arctic-Text2SQL-R1-7B` (`50.0%`, `125/250`) and `seeklhy/OmniSQL-32B` (`48.0%`, `120/250`).
+2. **Snowflake drives the sharpest dialect gap:** Across all 10 models, `snowflake` (`84` rows) records much lower `Valid SQL Rate` (`4.8%`–`44.0%`) and `SQL-BLEU` (`0.0338`–`0.1044`) than `bigquery` (`142` rows, `38.0%`–`65.5%` valid SQL, `0.0754`–`0.1709` `SQL-BLEU`) and `sqlite` (`24` rows, `45.8%`–`79.2%` valid SQL, `0.0362`–`0.1556` `SQL-BLEU`). `Qwen/Qwen3.8-27B (thinking off)` leads `snowflake` on both `SQL-BLEU` (`0.1044`) and `Valid SQL Rate` (`44.0%`, `37/84`, more than double the next-highest model `Qwen2.5-Coder-32B-Instruct` at `17.9%`).
+3. **Schema grounding (`unknown_column` and `unknown_table`) dominates failures:** All 10 models achieve `86.0%`–`98.4%` parsed queries, yet `unknown_column` (`47`–`115` per model) and `unknown_table` (`42`–`60` per model) account for the majority of `Valid SQL Rate` failures under multi-table enterprise schemas (`105` databases), whereas `syntax_error` stays lower (`2`–`34`).
+4. **Small-model trade-offs (`4B` vs. `7B` vs. `3B`):** `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` ranks #5 overall on `SQL-BLEU` (`0.1203`, leading `sqlite` at `0.1556`), outscoring `Arctic-ExCoT-32B` (`0.0940`), `Arctic-Text2SQL-R1-7B` (`0.0908`), and `Qwen2.5-Coder-7B-Instruct` (`0.0820`), though with lower parse rate (`86.0%`), higher `syntax_error` (`34`), and the highest wildcard rate (`7.9%`). Conversely, `Snowflake/Arctic-Text2SQL-R1-7B` ranks #2 on `Valid SQL Rate` (`50.0%`, leading `bigquery` at `65.5%` and `sqlite` at `79.2%`) despite #7 `SQL-BLEU` (`0.0908`).
+5. **Zero whole-query `Exact Match Accuracy` (`0.0%` across all 10 models) and higher truncation:** Unlike BIRD Mini-Dev (`1.2%`–`3.0%` exact match), no model achieves an exact structural AST match on Spider 2.0-Lite's long analytical queries. Truncations are also more frequent (`1`–`43` per model, highest on `Qwen/Qwen3.8-27B (thinking off)` at `43` and `Dory1.0-4B-BF16 (thinking off)` at `20`).
+
+## Comparison with Official Spider 2.0-Lite Benchmark Evaluation
+
+How do the metrics computed by `group_by_vibes` compare with the official evaluation methodology published by **[Spider 2.0-Lite](https://spider2-sql.github.io/)** (Lei et al., *Spider 2.0: Evaluating Language Models on Real-World Enterprise Text-to-SQL Workflows*, ICLR 2025) in `xlang-ai/Spider2`?
+
+### 1. Methodology & Metric Alignment
+
+| Evaluation Dimension | Official Spider 2.0-Lite (`spider2-sql.github.io`) | `group_by_vibes` Evaluation Suite |
+| :--- | :--- | :--- |
+| **Primary Evaluation Metric** | **Execution Accuracy (EX)**: Executes predicted SQL on target warehouses/engines and compares result tables against gold execution outputs. | **Multi-Dialect AST & Structural Evaluation**: Evaluates `SQL-BLEU`, AST `ExactMatching`, `ComponentMatching`, `ValidSqlRate`, and `WildcardDetector` per dialect slice and weighted overall. |
+| **Execution & Cloud Dependency** | **Cloud & local DB runtime required**: Requires active **BigQuery** and **Snowflake** accounts/credentials, warehouse compute quotas, and local SQLite files. | **Zero cloud credentials or execution**: Runs offline from extracted `DDL.csv` + metadata JSON schemas via `sqlglot` without network calls or query billing. |
+| **Dialect Coverage** | Routes queries across **BigQuery**, **Snowflake**, and **SQLite** drivers during evaluation. | Dispatches each row dynamically by target dialect (`"bigquery"`, `"snowflake"`, `"sqlite"`) for AST parsing, canonicalization, and identifier qualification. |
+| **Grammar & Schema Validation** | Surface-level runtime exceptions returned by BigQuery/Snowflake/SQLite clients on invalid SQL. | **Structured Failure Taxonomy (`ValidSqlRate`)**: Separates dialect syntax errors (`syntax_error`) from table/column hallucinations (`unknown_table`, `unknown_column`) per dialect. |
+| **Task Split Scope** | Full `547`-task split with private gold outputs hosted via official submission/eval scripts. | Evaluates all `250` public-gold SQL tasks (`142` BigQuery, `84` Snowflake, `24` SQLite) across reference-based and reference-free metrics, or all `547` tasks reference-free with `--no-gold-only`. |
+
+### 2. Why `group_by_vibes` Complements Official Spider 2.0-Lite EX
+
+1. **Zero Cloud Warehouse Setup for Rapid Iteration & CI:**
+   * Running official Spider 2.0-Lite execution requires provisioning live BigQuery projects and Snowflake warehouses alongside billing controls for expensive analytical scans across terabyte-scale schemas.
+   * `benchmark/spider2_lite_eval.py score` evaluates all `250` multi-dialect predictions offline in seconds with zero credentials, zero cloud cost, and zero external dependencies beyond `sqlglot`.
+2. **Per-Dialect & Failure-Mode Isolation:**
+   * Execution-only pass/fail does not separate dialect grammar errors (e.g., Snowflake vs. BigQuery syntax) from schema linking errors across large multi-table databases (`105` databases).
+   * `ValidSqlRate` isolates whether failures come from `unknown_column`, `unknown_table`, or `syntax_error` per dialect, exposing sharp cross-dialect gaps such as Snowflake schema grounding (`4.8%`–`44.0%`).
+3. **Reference-Free Screening on Non-Public Tasks (`--no-gold-only`):**
+   * Beyond the `250` public-gold tasks, Spider 2.0-Lite includes `297` tasks whose reference SQL/outputs are held back (`547` total).
+   * Passing `--no-gold-only` runs `ValidSqlRate` and `WildcardDetector` across all `547` tasks to audit syntax conformance, schema grounding, and wildcard emission without requiring gold SQL.
+
