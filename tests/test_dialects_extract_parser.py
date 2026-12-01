@@ -102,6 +102,16 @@ def test_extractor_compilation_limits_and_fenced_sql() -> None:
     assert extract_fenced_or_last_sql("<think>unclosed SELECT 1") is None
     fenced = "<think>draft: SELECT 0</think>\n```sql\nSELECT 1\n```\nDone!"
     assert extract_fenced_or_last_sql(fenced) == "SELECT 1"
+    # Prompt-opened thinking (chat template appended `<think>` to prompt; completion has `</think>`)
+    prompt_opened = "draft: SELECT 0</think>```sql\nSELECT 2 FROM t;\n```"
+    assert extract_fenced_or_last_sql(prompt_opened) == "SELECT 2 FROM t;"
+    prompt_opened_unfenced = "reasoning SELECT 0</think>\nSELECT 3 FROM t;"
+    assert extract_fenced_or_last_sql(prompt_opened_unfenced) == "SELECT 3 FROM t"
+    prompt_opened_then_closed = "step 1</think><think>step 2</think>\n```sql\nSELECT 4\n```"
+    assert extract_fenced_or_last_sql(prompt_opened_then_closed) == "SELECT 4"
+    assert extract_fenced_or_last_sql("step 1</think><think>unclosed SELECT 5") is None
+    assert extract_fenced_or_last_sql("<think>a</think> stray </think> SELECT 6") is None
+    assert extract_fenced_or_last_sql("step 1</think> SELECT 7 </think>") is None
     generic = "```python\nx = 1\n```\n```\nWITH a AS (SELECT 1) SELECT * FROM a\n```"
     assert extract_fenced_or_last_sql(generic) == "WITH a AS (SELECT 1) SELECT * FROM a"
     unfenced = "Here is the query:\nSELECT a FROM t WHERE x = 1;\nThis skips prose."

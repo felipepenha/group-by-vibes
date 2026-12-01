@@ -12,6 +12,8 @@ ExtractorLike: TypeAlias = str | re.Pattern[str] | ExtractorCallable | None
 CompiledExtractor: TypeAlias = re.Pattern[str] | ExtractorCallable | None
 
 _CLOSED_THINK_RE = re.compile(r"<think>.*?</think>", flags=re.IGNORECASE | re.DOTALL)
+_OPEN_THINK_RE = re.compile(r"<think\b", flags=re.IGNORECASE)
+_CLOSE_THINK_RE = re.compile(r"</think\s*>", flags=re.IGNORECASE)
 _STRAY_THINK_RE = re.compile(r"</?think\b", flags=re.IGNORECASE)
 _FENCED_BLOCK_RE = re.compile(r"```([^\n`]*)\n(.*?)```", flags=re.DOTALL)
 _SQL_KEYWORD_RE = re.compile(r"\b(SELECT|WITH|INSERT|UPDATE|DELETE|CREATE)\b", flags=re.IGNORECASE)
@@ -95,12 +97,26 @@ def apply_extractor(
     return ExtractionResult(sql=result, ok=True, failure_reason=None)
 
 
+def _strip_think_blocks(text: str) -> str | None:
+    """Strip closed and prompt-opened `<think>...</think>` blocks, or return `None` if malformed."""
+    stripped = text
+    close_match = _CLOSE_THINK_RE.search(stripped)
+    if close_match is not None and _OPEN_THINK_RE.search(stripped, 0, close_match.start()) is None:
+        # Chat templates that append `<think>` to the prompt emit only a closing `</think>` in
+        # the completion; discard the prompt-opened reasoning prefix up through `</think>`.
+        stripped = stripped[close_match.end() :]
+    stripped = _CLOSED_THINK_RE.sub("", stripped)
+    if _STRAY_THINK_RE.search(stripped):
+        return None
+    return stripped
+
+
 def extract_fenced_or_last_sql(text: str) -> str | None:
     """Extract SQL from reasoning/Markdown completions or return `None`."""
     if not isinstance(text, str):
         return None
-    stripped = _CLOSED_THINK_RE.sub("", text)
-    if _STRAY_THINK_RE.search(stripped):
+    stripped = _strip_think_blocks(text)
+    if stripped is None:
         return None
 
     sql_fences: list[str] = []
