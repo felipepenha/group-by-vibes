@@ -122,7 +122,7 @@ assert res["valid_sql_rate"] == 1.0
 
 Extraction order in `extract_fenced_or_last_sql`:
 
-1. Strip closed `<think>...</think>` blocks; return `None` if an unclosed/stray `<think` or `</think` tag remains (capturing truncated reasoning completions).
+1. Strip closed `<think>...</think>` blocks and prompt-opened leading `... </think>` blocks; return `None` if an unclosed/stray `<think` or `</think` tag remains (capturing truncated reasoning completions).
 2. Prefer the last ```` ```sql ```` fenced block; otherwise fall back to the last generic ```` ``` ```` block containing a SQL keyword (`SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`).
 3. Otherwise match a standalone `WITH` / `SELECT` statement up to `;` or a blank line.
 

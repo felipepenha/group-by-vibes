@@ -6,6 +6,7 @@ import importlib.metadata
 import importlib.util
 import io
 import json
+import re
 import shutil
 import sys
 import tarfile
@@ -273,19 +274,21 @@ def test_sync_docs_detects_non_descending_sql_bleu_order(tmp_path: Path) -> None
     original_benchmarks = benchmarks_path.read_text(encoding="utf-8")
 
     # 1. Left-to-right non-descending SQL-BLEU in Headline Comparison table is flagged
-    bad_table_examples = original_examples.replace(
-        "| **SQL-BLEU** | `0.3776` | `0.3703` |",
-        "| **SQL-BLEU** | `0.3500` | `0.3703` |",
-        1,
+    sql_bleu_row_match = re.search(
+        r"^\| \*\*SQL-BLEU\*\* \| `([0-9.]+)` \| `([0-9.]+)` \|",
+        original_examples,
+        flags=re.MULTILINE,
     )
+    assert sql_bleu_row_match is not None
+    first_val, second_val = sql_bleu_row_match.groups()
+    lowered_first = f"{max(0.0, float(second_val) - 0.01):.4f}"
+    orig_prefix = f"| **SQL-BLEU** | `{first_val}` | `{second_val}` |"
+    bad_prefix = f"| **SQL-BLEU** | `{lowered_first}` | `{second_val}` |"
+    bad_table_examples = original_examples.replace(orig_prefix, bad_prefix, 1)
     assert bad_table_examples != original_examples
     examples_readme_path.write_text(bad_table_examples, encoding="utf-8")
     benchmarks_path.write_text(
-        original_benchmarks.replace(
-            "| **SQL-BLEU** | `0.3776` | `0.3703` |",
-            "| **SQL-BLEU** | `0.3500` | `0.3703` |",
-            1,
-        ),
+        original_benchmarks.replace(orig_prefix, bad_prefix, 1),
         encoding="utf-8",
     )
     table_issues = sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues

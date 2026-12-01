@@ -173,7 +173,7 @@ Stateful `BaseEvaluator` instances (`SqlBleu`, `ValidSqlRate`, `WildcardDetector
 
 ## Reference Benchmark
 
-See [`benchmark/README.md`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/README.md) and [`benchmark/bird_eval.py`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/bird_eval.py) for an isolated CLI evaluating `birdsql/bird_mini_dev` (SQLite, PostgreSQL, and MySQL) across local 3B models (`finer-sql-3b`, `qwen-3b`), plus offline core-only scoring (`score`) and comparative results.
+See [`benchmark/README.md`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/README.md), [`benchmark/bird_eval.py`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/bird_eval.py), and [`benchmark/spider2_lite_eval.py`](https://github.com/felipepenha/group-by-vibes/blob/main/benchmark/spider2_lite_eval.py) for isolated CLIs evaluating `birdsql/bird_mini_dev` (SQLite, PostgreSQL, and MySQL) and `xlang-ai/Spider2` Spider 2.0-Lite (BigQuery, Snowflake, and SQLite) across local and vLLM-served models (`3B`–`32B`), plus offline core-only scoring (`score`) and 10-model comparative results.
 
 ---
 

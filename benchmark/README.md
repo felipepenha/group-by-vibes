@@ -1,6 +1,6 @@
 # External Reference Benchmark (`benchmark/`)
 
-This directory holds reference evaluation scripts for **[birdsql/bird_mini_dev](https://huggingface.co/datasets/birdsql/bird_mini_dev)** across **SQLite**, **PostgreSQL**, and **MySQL**, isolated from `src/group_by_vibes/` so ML and Hub libraries remain outside the core runtime package.
+This directory holds reference evaluation scripts for **[birdsql/bird_mini_dev](https://huggingface.co/datasets/birdsql/bird_mini_dev)** (`benchmark/bird_eval.py` across **SQLite**, **PostgreSQL**, and **MySQL**) and **[Spider 2.0-Lite](https://spider2-sql.github.io/)** (`benchmark/spider2_lite_eval.py` across **BigQuery**, **Snowflake**, and **SQLite** from `xlang-ai/Spider2`), isolated from `src/group_by_vibes/` so ML and Hub libraries remain outside the core runtime package.
 
 ## Subcommands
 
@@ -10,6 +10,17 @@ For local laptops and Apple Silicon (16–24 GB unified RAM), use 3B models (`gr
 
 ```bash
 uv sync --extra examples
+
+# General-purpose 27B model with thinking disabled (Qwen3.8-27B, GPU/vLLM)
+uv run python benchmark/bird_eval.py generate \
+  --output benchmark/logs/bird_qwen3_8_27b_no_think.jsonl \
+  --dialect sqlite \
+  --backend vllm \
+  --batch-size 32 \
+  --max-model-len 8192 \
+  --prefix-caching \
+  --no-enable-thinking \
+  --model Qwen/Qwen3.8-27B
 
 # Baseline coding 32B model (Qwen2.5-Coder-32B-Instruct, GPU/vLLM)
 uv run python benchmark/bird_eval.py generate \
@@ -100,7 +111,8 @@ Omitting `--sample-size` evaluates the full `bird_mini_dev` split (`500` rows fo
 For single-item HF generation (`--backend hf`, `--batch-size 1`), each row flushes to disk immediately and logs `[i/N]` progress to `stderr`, so you can follow progress live with:
 
 ```bash
-tail -f benchmark/logs/bird_qwen_coder_32b.jsonl
+tail -f benchmark/logs/bird_qwen3_8_27b_no_think.jsonl
+# or: tail -f benchmark/logs/bird_qwen_coder_32b.jsonl
 # or: tail -f benchmark/logs/bird_omnisql_14b.jsonl
 # or: tail -f benchmark/logs/bird_omnisql_32b.jsonl
 # or: tail -f benchmark/logs/bird_arctic_text2sql_r1_7b.jsonl
@@ -128,6 +140,10 @@ uv run python benchmark/bird_eval.py score \
   --output benchmark/logs/bird_sample_scores.json
 
 # Score full or sampled model runs to JSON
+uv run python benchmark/bird_eval.py score \
+  --input benchmark/logs/bird_qwen3_8_27b_no_think.jsonl \
+  --output benchmark/logs/bird_qwen3_8_27b_no_think_scores.json
+
 uv run python benchmark/bird_eval.py score \
   --input benchmark/logs/bird_qwen_coder_32b.jsonl \
   --output benchmark/logs/bird_qwen_coder_32b_scores.json
@@ -173,103 +189,103 @@ Each row stores: `question_id`, `db_id`, `difficulty`, `dialect`, `question`, `e
 
 ## Comparative Evaluation Report (SQLite, Full Split, n=500)
 
-Evaluation on `birdsql/bird_mini_dev` (`sqlite`, `n = 500`): `Qwen/Qwen2.5-Coder-32B-Instruct` vs. `seeklhy/OmniSQL-14B` vs. `seeklhy/OmniSQL-32B` vs. `Snowflake/Arctic-Text2SQL-R1-7B` vs. `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` vs. `Qwen/Qwen2.5-Coder-7B-Instruct` vs. `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` vs. `griffith-bigdata/FINER-SQL-3B-v2` vs. `Qwen/Qwen2.5-Coder-3B-Instruct`.
+Evaluation on `birdsql/bird_mini_dev` (`sqlite`, `n = 500`): `Qwen/Qwen3.8-27B (thinking off)` vs. `Qwen/Qwen2.5-Coder-32B-Instruct` vs. `seeklhy/OmniSQL-14B` vs. `seeklhy/OmniSQL-32B` vs. `Snowflake/Arctic-Text2SQL-R1-7B` vs. `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` vs. `Qwen/Qwen2.5-Coder-7B-Instruct` vs. `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` vs. `griffith-bigdata/FINER-SQL-3B-v2` vs. `Qwen/Qwen2.5-Coder-3B-Instruct`.
 
 ### Run Metadata
 
 * **Dataset & Split:** `birdsql/bird_mini_dev` (`sqlite`, full `500` rows: `460` challenging, `32` moderate, `8` simple across `11` databases)
-* **Models Compared:** `Qwen/Qwen2.5-Coder-32B-Instruct` vs. `seeklhy/OmniSQL-14B` vs. `seeklhy/OmniSQL-32B` vs. `Snowflake/Arctic-Text2SQL-R1-7B` vs. `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` vs. `Qwen/Qwen2.5-Coder-7B-Instruct` vs. `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` vs. `griffith-bigdata/FINER-SQL-3B-v2` vs. `Qwen/Qwen2.5-Coder-3B-Instruct`
+* **Models Compared:** `Qwen/Qwen3.8-27B (thinking off)` vs. `Qwen/Qwen2.5-Coder-32B-Instruct` vs. `seeklhy/OmniSQL-14B` vs. `seeklhy/OmniSQL-32B` vs. `Snowflake/Arctic-Text2SQL-R1-7B` vs. `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` vs. `Qwen/Qwen2.5-Coder-7B-Instruct` vs. `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` vs. `griffith-bigdata/FINER-SQL-3B-v2` vs. `Qwen/Qwen2.5-Coder-3B-Instruct`
 * **Extractor & Versions:** `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.0`, `sqlglot` `30.33.0`
-* **Score Reports:** `benchmark/logs/bird_qwen_coder_32b_scores.json`, `benchmark/logs/bird_omnisql_14b_scores.json`, `benchmark/logs/bird_omnisql_32b_scores.json`, `benchmark/logs/bird_arctic_text2sql_r1_7b_scores.json`, `benchmark/logs/bird_dory_4b_no_think_scores.json`, `benchmark/logs/bird_qwen_7b_scores.json`, `benchmark/logs/bird_arctic_excot_32b_scores.json`, `benchmark/logs/bird_finer_sql_3b_scores.json`, `benchmark/logs/bird_qwen_3b_scores.json`
+* **Score Reports:** `benchmark/logs/bird_qwen3_8_27b_no_think_scores.json`, `benchmark/logs/bird_qwen_coder_32b_scores.json`, `benchmark/logs/bird_omnisql_14b_scores.json`, `benchmark/logs/bird_omnisql_32b_scores.json`, `benchmark/logs/bird_arctic_text2sql_r1_7b_scores.json`, `benchmark/logs/bird_dory_4b_no_think_scores.json`, `benchmark/logs/bird_qwen_7b_scores.json`, `benchmark/logs/bird_arctic_excot_32b_scores.json`, `benchmark/logs/bird_finer_sql_3b_scores.json`, `benchmark/logs/bird_qwen_3b_scores.json`
 
 ### Headline Comparison
 
-| Metric | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-14B` | `seeklhy/OmniSQL-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `griffith-bigdata/FINER-SQL-3B-v2` | `Qwen/Qwen2.5-Coder-3B-Instruct` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **SQL-BLEU** | `0.3776` | `0.3703` | `0.3699` | `0.3620` | `0.2906` | `0.2880` | `0.2766` | `0.2646` | `0.2130` |
-| **Parsed Queries (SQL-BLEU)** | `493/500` (`98.6%`) | `495/500` (`99.0%`) | `498/500` (`99.6%`) | `496/500` (`99.2%`) | `447/500` (`89.4%`) | `483/500` (`96.6%`) | `500/500` (`100.0%`) | `495/500` (`99.0%`) | `478/500` (`95.6%`) |
-| **SQL-BLEU precisions (1 / 2 / 3 / 4)** | `0.737 / 0.518 / 0.379 / 0.277` | `0.704 / 0.482 / 0.347 / 0.249` | `0.714 / 0.493 / 0.353 / 0.253` | `0.754 / 0.530 / 0.384 / 0.278` | `0.526 / 0.345 / 0.238 / 0.165` | `0.715 / 0.474 / 0.327 / 0.225` | `0.718 / 0.455 / 0.295 / 0.191` | `0.782 / 0.551 / 0.397 / 0.283` | `0.714 / 0.447 / 0.278 / 0.171` |
-| **AST Token Length (Pred / Gold)** | `37,525 / 43,884` | `40,146 / 44,616` | `39,697 / 44,829` | `36,344 / 44,598` | `49,667 / 39,756` | `33,194 / 43,882` | `34,939 / 44,944` | `28,062 / 44,147` | `28,252 / 42,364` |
-| **Length Ratio / Brevity Penalty** | `0.855` / `0.844` | `0.900` / `0.895` | `0.886` / `0.879` | `0.815` / `0.797` | `1.249` / `1.000` | `0.756` / `0.725` | `0.777` / `0.751` | `0.636` / `0.564` | `0.667` / `0.607` |
-| **Per-example SQL-BLEU (min / p25 / median / mean / p75 / max)** | `0.0122 / 0.2207 / 0.3361 / 0.3655 / 0.4999 / 1.0000` | `0.0238 / 0.2036 / 0.3286 / 0.3543 / 0.4668 / 1.0000` | `0.0147 / 0.2154 / 0.3214 / 0.3558 / 0.4894 / 1.0000` | `0.0031 / 0.2192 / 0.3368 / 0.3656 / 0.4863 / 1.0000` | `0.0039 / 0.1696 / 0.2692 / 0.3050 / 0.4186 / 0.8884` | `0.0009 / 0.1429 / 0.2546 / 0.2852 / 0.3899 / 1.0000` | `0.0013 / 0.1448 / 0.2460 / 0.2697 / 0.3536 / 0.8985` | `0.0004 / 0.1431 / 0.2539 / 0.2874 / 0.3967 / 1.0000` | `0.0013 / 0.0948 / 0.1961 / 0.2351 / 0.3177 / 1.0000` |
-| **Exact Canonical Matches (`BLEU = 1.0`)** | `1` | `1` | `1` | `1` | `0` | `1` | `0` | `1` | `1` |
-| **Exact Match Accuracy** | `3.0%` (`15/500`) | `2.4%` (`12/500`) | `2.6%` (`13/500`) | `2.4%` (`12/500`) | `1.4%` (`7/500`) | `1.2%` (`6/500`) | `2.4%` (`12/500`) | `1.2%` (`6/500`) | `1.2%` (`6/500`) |
-| **Valid SQL Rate** | `90.4%` (`452/500`) | `91.8%` (`459/500`) | `95.4%` (`477/500`) | `96.0%` (`480/500`) | `74.4%` (`372/500`) | `72.0%` (`360/500`) | `93.8%` (`469/500`) | `84.2%` (`421/500`) | `56.2%` (`281/500`) |
-| **Wildcard Rate (`SELECT *`)** | `0.2%` (`1/493`) | `0.0%` (`0/495`) | `0.0%` (`0/498`) | `0.0%` (`0/496`) | `0.9%` (`4/447`) | `0.4%` (`2/483`) | `0.8%` (`4/500`) | `0.0%` (`0/495`) | `0.0%` (`0/478`) |
-| **Truncated Completions** | `4` | `0` | `0` | `9` | `20` | `3` | `0` | `4` | `1` |
+| Metric | `Qwen/Qwen3.8-27B (thinking off)` | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-14B` | `seeklhy/OmniSQL-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `griffith-bigdata/FINER-SQL-3B-v2` | `Qwen/Qwen2.5-Coder-3B-Instruct` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **SQL-BLEU** | `0.4243` | `0.3776` | `0.3703` | `0.3699` | `0.3620` | `0.2906` | `0.2880` | `0.2766` | `0.2646` | `0.2130` |
+| **Parsed Queries (SQL-BLEU)** | `497/500` (`99.4%`) | `493/500` (`98.6%`) | `495/500` (`99.0%`) | `498/500` (`99.6%`) | `496/500` (`99.2%`) | `447/500` (`89.4%`) | `483/500` (`96.6%`) | `500/500` (`100.0%`) | `495/500` (`99.0%`) | `478/500` (`95.6%`) |
+| **SQL-BLEU precisions (1 / 2 / 3 / 4)** | `0.678 / 0.488 / 0.362 / 0.270` | `0.737 / 0.518 / 0.379 / 0.277` | `0.704 / 0.482 / 0.347 / 0.249` | `0.714 / 0.493 / 0.353 / 0.253` | `0.754 / 0.530 / 0.384 / 0.278` | `0.526 / 0.345 / 0.238 / 0.165` | `0.715 / 0.474 / 0.327 / 0.225` | `0.718 / 0.455 / 0.295 / 0.191` | `0.782 / 0.551 / 0.397 / 0.283` | `0.714 / 0.447 / 0.278 / 0.171` |
+| **AST Token Length (Pred / Gold)** | `45,779 / 44,805` | `37,525 / 43,884` | `40,146 / 44,616` | `39,697 / 44,829` | `36,344 / 44,598` | `49,667 / 39,756` | `33,194 / 43,882` | `34,939 / 44,944` | `28,062 / 44,147` | `28,252 / 42,364` |
+| **Length Ratio / Brevity Penalty** | `1.022` / `1.000` | `0.855` / `0.844` | `0.900` / `0.895` | `0.886` / `0.879` | `0.815` / `0.797` | `1.249` / `1.000` | `0.756` / `0.725` | `0.777` / `0.751` | `0.636` / `0.564` | `0.667` / `0.607` |
+| **Per-example SQL-BLEU (min / p25 / median / mean / p75 / max)** | `0.0071 / 0.2587 / 0.3754 / 0.4033 / 0.5342 / 0.9507` | `0.0122 / 0.2207 / 0.3361 / 0.3655 / 0.4999 / 1.0000` | `0.0238 / 0.2036 / 0.3286 / 0.3543 / 0.4668 / 1.0000` | `0.0147 / 0.2154 / 0.3214 / 0.3558 / 0.4894 / 1.0000` | `0.0031 / 0.2192 / 0.3368 / 0.3656 / 0.4863 / 1.0000` | `0.0039 / 0.1696 / 0.2692 / 0.3050 / 0.4186 / 0.8884` | `0.0009 / 0.1429 / 0.2546 / 0.2852 / 0.3899 / 1.0000` | `0.0013 / 0.1448 / 0.2460 / 0.2697 / 0.3536 / 0.8985` | `0.0004 / 0.1431 / 0.2539 / 0.2874 / 0.3967 / 1.0000` | `0.0013 / 0.0948 / 0.1961 / 0.2351 / 0.3177 / 1.0000` |
+| **Exact Canonical Matches (`BLEU = 1.0`)** | `0` | `1` | `1` | `1` | `1` | `0` | `1` | `0` | `1` | `1` |
+| **Exact Match Accuracy** | `3.0%` (`15/500`) | `3.0%` (`15/500`) | `2.4%` (`12/500`) | `2.6%` (`13/500`) | `2.4%` (`12/500`) | `1.4%` (`7/500`) | `1.2%` (`6/500`) | `2.4%` (`12/500`) | `1.2%` (`6/500`) | `1.2%` (`6/500`) |
+| **Valid SQL Rate** | `96.6%` (`483/500`) | `90.4%` (`452/500`) | `91.8%` (`459/500`) | `95.4%` (`477/500`) | `96.0%` (`480/500`) | `74.4%` (`372/500`) | `72.0%` (`360/500`) | `93.8%` (`469/500`) | `84.2%` (`421/500`) | `56.2%` (`281/500`) |
+| **Wildcard Rate (`SELECT *`)** | `0.2%` (`1/497`) | `0.2%` (`1/493`) | `0.0%` (`0/495`) | `0.0%` (`0/498`) | `0.0%` (`0/496`) | `0.9%` (`4/447`) | `0.4%` (`2/483`) | `0.8%` (`4/500`) | `0.0%` (`0/495`) | `0.0%` (`0/478`) |
+| **Truncated Completions** | `0` | `4` | `0` | `0` | `9` | `20` | `3` | `0` | `4` | `1` |
 
 ### Component Matching F1
 
-| Component | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-14B` | `seeklhy/OmniSQL-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `griffith-bigdata/FINER-SQL-3B-v2` | `Qwen/Qwen2.5-Coder-3B-Instruct` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `select` | `0.356` | `0.326` | `0.327` | `0.343` | `0.247` | `0.275` | `0.344` | `0.279` | `0.219` |
-| `select(no AGG)` | `0.356` | `0.328` | `0.327` | `0.345` | `0.249` | `0.279` | `0.348` | `0.281` | `0.219` |
-| `where` | `0.149` | `0.134` | `0.140` | `0.153` | `0.073` | `0.111` | `0.129` | `0.126` | `0.102` |
-| `where(no OP)` | `0.197` | `0.194` | `0.187` | `0.202` | `0.114` | `0.146` | `0.159` | `0.155` | `0.129` |
-| `group(no Having)` | `0.495` | `0.481` | `0.486` | `0.486` | `0.269` | `0.444` | `0.420` | `0.420` | `0.352` |
-| `group` | `0.392` | `0.342` | `0.350` | `0.355` | `0.107` | `0.311` | `0.283` | `0.303` | `0.215` |
-| `order` | `0.195` | `0.149` | `0.147` | `0.148` | `0.090` | `0.105` | `0.132` | `0.097` | `0.085` |
-| `and/or` | `0.672` | `0.650` | `0.676` | `0.680` | `0.642` | `0.614` | `0.659` | `0.640` | `0.655` |
-| `IUEN` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` |
-| `keywords` | `0.312` | `0.292` | `0.313` | `0.299` | `0.235` | `0.270` | `0.268` | `0.241` | `0.271` |
-| `cte` | `0.000` | `0.007` | `0.014` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` |
+| Component | `Qwen/Qwen3.8-27B (thinking off)` | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-14B` | `seeklhy/OmniSQL-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `griffith-bigdata/FINER-SQL-3B-v2` | `Qwen/Qwen2.5-Coder-3B-Instruct` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `select` | `0.385` | `0.356` | `0.326` | `0.327` | `0.343` | `0.247` | `0.275` | `0.344` | `0.279` | `0.219` |
+| `select(no AGG)` | `0.387` | `0.356` | `0.328` | `0.327` | `0.345` | `0.249` | `0.279` | `0.348` | `0.281` | `0.219` |
+| `where` | `0.159` | `0.149` | `0.134` | `0.140` | `0.153` | `0.073` | `0.111` | `0.129` | `0.126` | `0.102` |
+| `where(no OP)` | `0.235` | `0.197` | `0.194` | `0.187` | `0.202` | `0.114` | `0.146` | `0.159` | `0.155` | `0.129` |
+| `group(no Having)` | `0.621` | `0.495` | `0.481` | `0.486` | `0.486` | `0.269` | `0.444` | `0.420` | `0.420` | `0.352` |
+| `group` | `0.482` | `0.392` | `0.342` | `0.350` | `0.355` | `0.107` | `0.311` | `0.283` | `0.303` | `0.215` |
+| `order` | `0.189` | `0.195` | `0.149` | `0.147` | `0.148` | `0.090` | `0.105` | `0.132` | `0.097` | `0.085` |
+| `and/or` | `0.717` | `0.672` | `0.650` | `0.676` | `0.680` | `0.642` | `0.614` | `0.659` | `0.640` | `0.655` |
+| `IUEN` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` |
+| `keywords` | `0.319` | `0.312` | `0.292` | `0.313` | `0.299` | `0.235` | `0.270` | `0.268` | `0.241` | `0.271` |
+| `cte` | `0.000` | `0.000` | `0.007` | `0.014` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` | `0.000` |
 
 ### Breakdown by Difficulty
 
-| Difficulty | Rows | Qwen2.5-Coder-32B-Instruct SQL-BLEU | OmniSQL-14B SQL-BLEU | OmniSQL-32B SQL-BLEU | Arctic-Text2SQL-R1-7B SQL-BLEU | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) SQL-BLEU | Qwen2.5-Coder-7B-Instruct SQL-BLEU | Qwen-2.5-coder-Arctic-ExCoT-32B SQL-BLEU | FINER-SQL-3B-v2 SQL-BLEU | Qwen2.5-Coder-3B-Instruct SQL-BLEU | Qwen2.5-Coder-32B-Instruct Valid SQL | OmniSQL-14B Valid SQL | OmniSQL-32B Valid SQL | Arctic-Text2SQL-R1-7B Valid SQL | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) Valid SQL | Qwen2.5-Coder-7B-Instruct Valid SQL | Qwen-2.5-coder-Arctic-ExCoT-32B Valid SQL | FINER-SQL-3B-v2 Valid SQL | Qwen2.5-Coder-3B-Instruct Valid SQL | Qwen2.5-Coder-32B-Instruct Exact Match | OmniSQL-14B Exact Match | OmniSQL-32B Exact Match | Arctic-Text2SQL-R1-7B Exact Match | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) Exact Match | Qwen2.5-Coder-7B-Instruct Exact Match | Qwen-2.5-coder-Arctic-ExCoT-32B Exact Match | FINER-SQL-3B-v2 Exact Match | Qwen2.5-Coder-3B-Instruct Exact Match |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `simple` | 8 | `0.5095` | `0.5981` | `0.4391` | `0.4580` | `0.4187` | `0.3621` | `0.3455` | `0.3549` | `0.3167` | `87.5%` (`7`) | `100.0%` (`8`) | `100.0%` (`8`) | `100.0%` (`8`) | `87.5%` (`7`) | `87.5%` (`7`) | `100.0%` (`8`) | `87.5%` (`7`) | `87.5%` (`7`) | `12.5%` (`1`) | `37.5%` (`3`) | `12.5%` (`1`) | `25.0%` (`2`) | `0.0%` (`0`) | `12.5%` (`1`) | `25.0%` (`2`) | `12.5%` (`1`) | `25.0%` (`2`) |
-| `moderate` | 32 | `0.3653` | `0.3577` | `0.3628` | `0.3619` | `0.3307` | `0.3345` | `0.2787` | `0.3058` | `0.2783` | `93.8%` (`30`) | `96.9%` (`31`) | `93.8%` (`30`) | `100.0%` (`32`) | `78.1%` (`25`) | `78.1%` (`25`) | `93.8%` (`30`) | `96.9%` (`31`) | `71.9%` (`23`) | `12.5%` (`4`) | `9.4%` (`3`) | `9.4%` (`3`) | `3.1%` (`1`) | `3.1%` (`1`) | `6.2%` (`2`) | `12.5%` (`4`) | `6.2%` (`2`) | `3.1%` (`1`) |
-| `challenging` | 460 | `0.3772` | `0.3694` | `0.3697` | `0.3614` | `0.2884` | `0.2853` | `0.2761` | `0.2619` | `0.2091` | `90.2%` (`415`) | `91.3%` (`420`) | `95.4%` (`439`) | `95.7%` (`440`) | `73.9%` (`340`) | `71.3%` (`328`) | `93.7%` (`431`) | `83.3%` (`383`) | `54.6%` (`251`) | `2.2%` (`10`) | `1.3%` (`6`) | `2.0%` (`9`) | `2.0%` (`9`) | `1.3%` (`6`) | `0.7%` (`3`) | `1.3%` (`6`) | `0.7%` (`3`) | `0.7%` (`3`) |
+| Difficulty | Rows | Qwen3.8-27B (thinking off) SQL-BLEU | Qwen2.5-Coder-32B-Instruct SQL-BLEU | OmniSQL-14B SQL-BLEU | OmniSQL-32B SQL-BLEU | Arctic-Text2SQL-R1-7B SQL-BLEU | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) SQL-BLEU | Qwen2.5-Coder-7B-Instruct SQL-BLEU | Qwen-2.5-coder-Arctic-ExCoT-32B SQL-BLEU | FINER-SQL-3B-v2 SQL-BLEU | Qwen2.5-Coder-3B-Instruct SQL-BLEU | Qwen3.8-27B (thinking off) Valid SQL | Qwen2.5-Coder-32B-Instruct Valid SQL | OmniSQL-14B Valid SQL | OmniSQL-32B Valid SQL | Arctic-Text2SQL-R1-7B Valid SQL | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) Valid SQL | Qwen2.5-Coder-7B-Instruct Valid SQL | Qwen-2.5-coder-Arctic-ExCoT-32B Valid SQL | FINER-SQL-3B-v2 Valid SQL | Qwen2.5-Coder-3B-Instruct Valid SQL | Qwen3.8-27B (thinking off) Exact Match | Qwen2.5-Coder-32B-Instruct Exact Match | OmniSQL-14B Exact Match | OmniSQL-32B Exact Match | Arctic-Text2SQL-R1-7B Exact Match | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) Exact Match | Qwen2.5-Coder-7B-Instruct Exact Match | Qwen-2.5-coder-Arctic-ExCoT-32B Exact Match | FINER-SQL-3B-v2 Exact Match | Qwen2.5-Coder-3B-Instruct Exact Match |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `simple` | 8 | `0.6092` | `0.5095` | `0.5981` | `0.4391` | `0.4580` | `0.4187` | `0.3621` | `0.3455` | `0.3549` | `0.3167` | `100.0%` (`8`) | `87.5%` (`7`) | `100.0%` (`8`) | `100.0%` (`8`) | `100.0%` (`8`) | `87.5%` (`7`) | `87.5%` (`7`) | `100.0%` (`8`) | `87.5%` (`7`) | `87.5%` (`7`) | `12.5%` (`1`) | `12.5%` (`1`) | `37.5%` (`3`) | `12.5%` (`1`) | `25.0%` (`2`) | `0.0%` (`0`) | `12.5%` (`1`) | `25.0%` (`2`) | `12.5%` (`1`) | `25.0%` (`2`) |
+| `moderate` | 32 | `0.4229` | `0.3653` | `0.3577` | `0.3628` | `0.3619` | `0.3307` | `0.3345` | `0.2787` | `0.3058` | `0.2783` | `100.0%` (`32`) | `93.8%` (`30`) | `96.9%` (`31`) | `93.8%` (`30`) | `100.0%` (`32`) | `78.1%` (`25`) | `78.1%` (`25`) | `93.8%` (`30`) | `96.9%` (`31`) | `71.9%` (`23`) | `9.4%` (`3`) | `12.5%` (`4`) | `9.4%` (`3`) | `9.4%` (`3`) | `3.1%` (`1`) | `3.1%` (`1`) | `6.2%` (`2`) | `12.5%` (`4`) | `6.2%` (`2`) | `3.1%` (`1`) |
+| `challenging` | 460 | `0.4202` | `0.3772` | `0.3694` | `0.3697` | `0.3614` | `0.2884` | `0.2853` | `0.2761` | `0.2619` | `0.2091` | `96.3%` (`443`) | `90.2%` (`415`) | `91.3%` (`420`) | `95.4%` (`439`) | `95.7%` (`440`) | `73.9%` (`340`) | `71.3%` (`328`) | `93.7%` (`431`) | `83.3%` (`383`) | `54.6%` (`251`) | `2.4%` (`11`) | `2.2%` (`10`) | `1.3%` (`6`) | `2.0%` (`9`) | `2.0%` (`9`) | `1.3%` (`6`) | `0.7%` (`3`) | `1.3%` (`6`) | `0.7%` (`3`) | `0.7%` (`3`) |
 
 ### Breakdown by Database
 
-| Database | Rows | Qwen2.5-Coder-32B-Instruct SQL-BLEU | OmniSQL-14B SQL-BLEU | OmniSQL-32B SQL-BLEU | Arctic-Text2SQL-R1-7B SQL-BLEU | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) SQL-BLEU | Qwen2.5-Coder-7B-Instruct SQL-BLEU | Qwen-2.5-coder-Arctic-ExCoT-32B SQL-BLEU | FINER-SQL-3B-v2 SQL-BLEU | Qwen2.5-Coder-3B-Instruct SQL-BLEU | Qwen2.5-Coder-32B-Instruct Valid SQL | OmniSQL-14B Valid SQL | OmniSQL-32B Valid SQL | Arctic-Text2SQL-R1-7B Valid SQL | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) Valid SQL | Qwen2.5-Coder-7B-Instruct Valid SQL | Qwen-2.5-coder-Arctic-ExCoT-32B Valid SQL | FINER-SQL-3B-v2 Valid SQL | Qwen2.5-Coder-3B-Instruct Valid SQL |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `california_schools` | 49 | `0.3709` | `0.3251` | `0.3406` | `0.3145` | `0.2310` | `0.1991` | `0.1801` | `0.1682` | `0.1607` | `83.7%` (`41`) | `89.8%` (`44`) | `95.9%` (`47`) | `87.8%` (`43`) | `49.0%` (`24`) | `51.0%` (`25`) | `93.9%` (`46`) | `46.9%` (`23`) | `22.4%` (`11`) |
-| `card_games` | 69 | `0.4062` | `0.3855` | `0.4080` | `0.4072` | `0.2525` | `0.3309` | `0.3104` | `0.3222` | `0.3005` | `95.7%` (`66`) | `94.2%` (`65`) | `95.7%` (`66`) | `100.0%` (`69`) | `73.9%` (`51`) | `78.3%` (`54`) | `95.7%` (`66`) | `92.8%` (`64`) | `66.7%` (`46`) |
-| `codebase_community` | 31 | `0.3081` | `0.3492` | `0.3110` | `0.3062` | `0.2417` | `0.2720` | `0.2057` | `0.2364` | `0.2172` | `80.6%` (`25`) | `93.5%` (`29`) | `90.3%` (`28`) | `96.8%` (`30`) | `90.3%` (`28`) | `64.5%` (`20`) | `93.5%` (`29`) | `93.5%` (`29`) | `61.3%` (`19`) |
-| `debit_card_specializing` | 14 | `0.3087` | `0.3299` | `0.2974` | `0.3081` | `0.3002` | `0.2134` | `0.2471` | `0.2643` | `0.2496` | `100.0%` (`14`) | `100.0%` (`14`) | `92.9%` (`13`) | `100.0%` (`14`) | `85.7%` (`12`) | `100.0%` (`14`) | `100.0%` (`14`) | `92.9%` (`13`) | `92.9%` (`13`) |
-| `european_football_2` | 31 | `0.2628` | `0.2111` | `0.1992` | `0.2559` | `0.1558` | `0.1265` | `0.2168` | `0.1137` | `0.0895` | `90.3%` (`28`) | `100.0%` (`31`) | `96.8%` (`30`) | `100.0%` (`31`) | `83.9%` (`26`) | `93.5%` (`29`) | `100.0%` (`31`) | `87.1%` (`27`) | `48.4%` (`15`) |
-| `financial` | 46 | `0.4224` | `0.4126` | `0.4218` | `0.3977` | `0.3346` | `0.3511` | `0.3490` | `0.2643` | `0.2330` | `84.8%` (`39`) | `84.8%` (`39`) | `91.3%` (`42`) | `97.8%` (`45`) | `80.4%` (`37`) | `63.0%` (`29`) | `89.1%` (`41`) | `80.4%` (`37`) | `45.7%` (`21`) |
-| `formula_1` | 55 | `0.4119` | `0.3869` | `0.3836` | `0.3936` | `0.2677` | `0.2859` | `0.2901` | `0.2930` | `0.1995` | `89.1%` (`49`) | `96.4%` (`53`) | `96.4%` (`53`) | `100.0%` (`55`) | `80.0%` (`44`) | `52.7%` (`29`) | `94.5%` (`52`) | `89.1%` (`49`) | `58.2%` (`32`) |
-| `student_club` | 37 | `0.3410` | `0.3511` | `0.3458` | `0.3153` | `0.3415` | `0.2548` | `0.2439` | `0.2635` | `0.2388` | `91.9%` (`34`) | `94.6%` (`35`) | `91.9%` (`34`) | `100.0%` (`37`) | `73.0%` (`27`) | `81.1%` (`30`) | `94.6%` (`35`) | `100.0%` (`37`) | `70.3%` (`26`) |
-| `superhero` | 50 | `0.4686` | `0.5121` | `0.4998` | `0.4797` | `0.4367` | `0.3829` | `0.3319` | `0.3829` | `0.2117` | `100.0%` (`50`) | `100.0%` (`50`) | `100.0%` (`50`) | `100.0%` (`50`) | `94.0%` (`47`) | `94.0%` (`47`) | `100.0%` (`50`) | `92.0%` (`46`) | `62.0%` (`31`) |
-| `thrombosis_prediction` | 86 | `0.3449` | `0.3439` | `0.3342` | `0.3413` | `0.2668` | `0.2728` | `0.2515` | `0.2573` | `0.2020` | `88.4%` (`76`) | `77.9%` (`67`) | `95.3%` (`82`) | `86.0%` (`74`) | `53.5%` (`46`) | `66.3%` (`57`) | `86.0%` (`74`) | `75.6%` (`65`) | `55.8%` (`48`) |
-| `toxicology` | 32 | `0.3865` | `0.4107` | `0.4242` | `0.3677` | `0.3779` | `0.3678` | `0.3218` | `0.3384` | `0.2639` | `93.8%` (`30`) | `100.0%` (`32`) | `100.0%` (`32`) | `100.0%` (`32`) | `93.8%` (`30`) | `81.2%` (`26`) | `96.9%` (`31`) | `96.9%` (`31`) | `59.4%` (`19`) |
+| Database | Rows | Qwen3.8-27B (thinking off) SQL-BLEU | Qwen2.5-Coder-32B-Instruct SQL-BLEU | OmniSQL-14B SQL-BLEU | OmniSQL-32B SQL-BLEU | Arctic-Text2SQL-R1-7B SQL-BLEU | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) SQL-BLEU | Qwen2.5-Coder-7B-Instruct SQL-BLEU | Qwen-2.5-coder-Arctic-ExCoT-32B SQL-BLEU | FINER-SQL-3B-v2 SQL-BLEU | Qwen2.5-Coder-3B-Instruct SQL-BLEU | Qwen3.8-27B (thinking off) Valid SQL | Qwen2.5-Coder-32B-Instruct Valid SQL | OmniSQL-14B Valid SQL | OmniSQL-32B Valid SQL | Arctic-Text2SQL-R1-7B Valid SQL | NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off) Valid SQL | Qwen2.5-Coder-7B-Instruct Valid SQL | Qwen-2.5-coder-Arctic-ExCoT-32B Valid SQL | FINER-SQL-3B-v2 Valid SQL | Qwen2.5-Coder-3B-Instruct Valid SQL |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `california_schools` | 49 | `0.3932` | `0.3709` | `0.3251` | `0.3406` | `0.3145` | `0.2310` | `0.1991` | `0.1801` | `0.1682` | `0.1607` | `93.9%` (`46`) | `83.7%` (`41`) | `89.8%` (`44`) | `95.9%` (`47`) | `87.8%` (`43`) | `49.0%` (`24`) | `51.0%` (`25`) | `93.9%` (`46`) | `46.9%` (`23`) | `22.4%` (`11`) |
+| `card_games` | 69 | `0.4463` | `0.4062` | `0.3855` | `0.4080` | `0.4072` | `0.2525` | `0.3309` | `0.3104` | `0.3222` | `0.3005` | `97.1%` (`67`) | `95.7%` (`66`) | `94.2%` (`65`) | `95.7%` (`66`) | `100.0%` (`69`) | `73.9%` (`51`) | `78.3%` (`54`) | `95.7%` (`66`) | `92.8%` (`64`) | `66.7%` (`46`) |
+| `codebase_community` | 31 | `0.3666` | `0.3081` | `0.3492` | `0.3110` | `0.3062` | `0.2417` | `0.2720` | `0.2057` | `0.2364` | `0.2172` | `100.0%` (`31`) | `80.6%` (`25`) | `93.5%` (`29`) | `90.3%` (`28`) | `96.8%` (`30`) | `90.3%` (`28`) | `64.5%` (`20`) | `93.5%` (`29`) | `93.5%` (`29`) | `61.3%` (`19`) |
+| `debit_card_specializing` | 14 | `0.3822` | `0.3087` | `0.3299` | `0.2974` | `0.3081` | `0.3002` | `0.2134` | `0.2471` | `0.2643` | `0.2496` | `100.0%` (`14`) | `100.0%` (`14`) | `100.0%` (`14`) | `92.9%` (`13`) | `100.0%` (`14`) | `85.7%` (`12`) | `100.0%` (`14`) | `100.0%` (`14`) | `92.9%` (`13`) | `92.9%` (`13`) |
+| `european_football_2` | 31 | `0.2335` | `0.2628` | `0.2111` | `0.1992` | `0.2559` | `0.1558` | `0.1265` | `0.2168` | `0.1137` | `0.0895` | `96.8%` (`30`) | `90.3%` (`28`) | `100.0%` (`31`) | `96.8%` (`30`) | `100.0%` (`31`) | `83.9%` (`26`) | `93.5%` (`29`) | `100.0%` (`31`) | `87.1%` (`27`) | `48.4%` (`15`) |
+| `financial` | 46 | `0.4533` | `0.4224` | `0.4126` | `0.4218` | `0.3977` | `0.3346` | `0.3511` | `0.3490` | `0.2643` | `0.2330` | `93.5%` (`43`) | `84.8%` (`39`) | `84.8%` (`39`) | `91.3%` (`42`) | `97.8%` (`45`) | `80.4%` (`37`) | `63.0%` (`29`) | `89.1%` (`41`) | `80.4%` (`37`) | `45.7%` (`21`) |
+| `formula_1` | 55 | `0.4192` | `0.4119` | `0.3869` | `0.3836` | `0.3936` | `0.2677` | `0.2859` | `0.2901` | `0.2930` | `0.1995` | `100.0%` (`55`) | `89.1%` (`49`) | `96.4%` (`53`) | `96.4%` (`53`) | `100.0%` (`55`) | `80.0%` (`44`) | `52.7%` (`29`) | `94.5%` (`52`) | `89.1%` (`49`) | `58.2%` (`32`) |
+| `student_club` | 37 | `0.4029` | `0.3410` | `0.3511` | `0.3458` | `0.3153` | `0.3415` | `0.2548` | `0.2439` | `0.2635` | `0.2388` | `100.0%` (`37`) | `91.9%` (`34`) | `94.6%` (`35`) | `91.9%` (`34`) | `100.0%` (`37`) | `73.0%` (`27`) | `81.1%` (`30`) | `94.6%` (`35`) | `100.0%` (`37`) | `70.3%` (`26`) |
+| `superhero` | 50 | `0.5165` | `0.4686` | `0.5121` | `0.4998` | `0.4797` | `0.4367` | `0.3829` | `0.3319` | `0.3829` | `0.2117` | `100.0%` (`50`) | `100.0%` (`50`) | `100.0%` (`50`) | `100.0%` (`50`) | `100.0%` (`50`) | `94.0%` (`47`) | `94.0%` (`47`) | `100.0%` (`50`) | `92.0%` (`46`) | `62.0%` (`31`) |
+| `thrombosis_prediction` | 86 | `0.4370` | `0.3449` | `0.3439` | `0.3342` | `0.3413` | `0.2668` | `0.2728` | `0.2515` | `0.2573` | `0.2020` | `90.7%` (`78`) | `88.4%` (`76`) | `77.9%` (`67`) | `95.3%` (`82`) | `86.0%` (`74`) | `53.5%` (`46`) | `66.3%` (`57`) | `86.0%` (`74`) | `75.6%` (`65`) | `55.8%` (`48`) |
+| `toxicology` | 32 | `0.4628` | `0.3865` | `0.4107` | `0.4242` | `0.3677` | `0.3779` | `0.3678` | `0.3218` | `0.3384` | `0.2639` | `100.0%` (`32`) | `93.8%` (`30`) | `100.0%` (`32`) | `100.0%` (`32`) | `100.0%` (`32`) | `93.8%` (`30`) | `81.2%` (`26`) | `96.9%` (`31`) | `96.9%` (`31`) | `59.4%` (`19`) |
 
 ### Failure Breakdown (`valid_sql_rate.failure_counts`)
 
-| Failure Reason | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-14B` | `seeklhy/OmniSQL-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `griffith-bigdata/FINER-SQL-3B-v2` | `Qwen/Qwen2.5-Coder-3B-Instruct` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `unknown_column` | `38` | `35` | `21` | `16` | `63` | `107` | `28` | `67` | `184` |
-| `syntax_error` | `7` | `5` | `1` | `4` | `47` | `16` | `0` | `5` | `19` |
-| `unknown_table` | `3` | `1` | `0` | `0` | `12` | `16` | `3` | `7` | `13` |
-| `multi_statement` | `0` | `0` | `1` | `0` | `6` | `1` | `0` | `0` | `3` |
-| `extraction_failed` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
-| `extraction_error` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
-| `empty_input` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
-| `command_fallback` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
+| Failure Reason | `Qwen/Qwen3.8-27B (thinking off)` | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-14B` | `seeklhy/OmniSQL-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `griffith-bigdata/FINER-SQL-3B-v2` | `Qwen/Qwen2.5-Coder-3B-Instruct` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `unknown_column` | `14` | `38` | `35` | `21` | `16` | `63` | `107` | `28` | `67` | `184` |
+| `syntax_error` | `3` | `7` | `5` | `1` | `4` | `47` | `16` | `0` | `5` | `19` |
+| `unknown_table` | `0` | `3` | `1` | `0` | `0` | `12` | `16` | `3` | `7` | `13` |
+| `multi_statement` | `0` | `0` | `0` | `1` | `0` | `6` | `1` | `0` | `0` | `3` |
+| `extraction_failed` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
+| `extraction_error` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
+| `empty_input` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
+| `command_fallback` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
 
 ### SQL Style & Structural Patterns (`n = 500`)
 
-| Pattern | Gold SQL | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-14B` | `seeklhy/OmniSQL-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `griffith-bigdata/FINER-SQL-3B-v2` | `Qwen/Qwen2.5-Coder-3B-Instruct` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `T1`/`T2` table aliases | `93` (`18.6%`) | `26` (`5.2%`) | `2` (`0.4%`) | `3` (`0.6%`) | `5` (`1.0%`) | `0` (`0.0%`) | `94` (`18.8%`) | `0` (`0.0%`) | `0` (`0.0%`) | `286` (`57.2%`) |
-| Explicit `INNER JOIN` | `129` (`25.8%`) | `12` (`2.4%`) | `56` (`11.2%`) | `56` (`11.2%`) | `116` (`23.2%`) | `0` (`0.0%`) | `12` (`2.4%`) | `2` (`0.4%`) | `0` (`0.0%`) | `36` (`7.2%`) |
-| `WITH` CTEs | `150` (`30.0%`) | `80` (`16.0%`) | `133` (`26.6%`) | `117` (`23.4%`) | `59` (`11.8%`) | `58` (`11.6%`) | `27` (`5.4%`) | `42` (`8.4%`) | `1` (`0.2%`) | `3` (`0.6%`) |
-| `CAST(...)` expressions | `145` (`29.0%`) | `47` (`9.4%`) | `11` (`2.2%`) | `27` (`5.4%`) | `18` (`3.6%`) | `81` (`16.2%`) | `23` (`4.6%`) | `56` (`11.2%`) | `11` (`2.2%`) | `11` (`2.2%`) |
-| `CASE` / `IIF` conditionals | `116` (`23.2%`) | `91` (`18.2%`) | `78` (`15.6%`) | `81` (`16.2%`) | `88` (`17.6%`) | `83` (`16.6%`) | `79` (`15.8%`) | `52` (`10.4%`) | `81` (`16.2%`) | `89` (`17.8%`) |
-| Mean extracted query length (chars) | `371.6` | `381.8` | `434.1` | `419.9` | `358.1` | `670.8` | `338.6` | `357.1` | `244.1` | `287.7` |
+| Pattern | Gold SQL | `Qwen/Qwen3.8-27B (thinking off)` | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-14B` | `seeklhy/OmniSQL-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `griffith-bigdata/FINER-SQL-3B-v2` | `Qwen/Qwen2.5-Coder-3B-Instruct` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `T1`/`T2` table aliases | `93` (`18.6%`) | `0` (`0.0%`) | `26` (`5.2%`) | `2` (`0.4%`) | `3` (`0.6%`) | `5` (`1.0%`) | `0` (`0.0%`) | `94` (`18.8%`) | `0` (`0.0%`) | `0` (`0.0%`) | `286` (`57.2%`) |
+| Explicit `INNER JOIN` | `129` (`25.8%`) | `35` (`7.0%`) | `12` (`2.4%`) | `56` (`11.2%`) | `56` (`11.2%`) | `116` (`23.2%`) | `0` (`0.0%`) | `12` (`2.4%`) | `2` (`0.4%`) | `0` (`0.0%`) | `36` (`7.2%`) |
+| `WITH` CTEs | `150` (`30.0%`) | `88` (`17.6%`) | `80` (`16.0%`) | `133` (`26.6%`) | `117` (`23.4%`) | `59` (`11.8%`) | `58` (`11.6%`) | `27` (`5.4%`) | `42` (`8.4%`) | `1` (`0.2%`) | `3` (`0.6%`) |
+| `CAST(...)` expressions | `145` (`29.0%`) | `80` (`16.0%`) | `47` (`9.4%`) | `11` (`2.2%`) | `27` (`5.4%`) | `18` (`3.6%`) | `81` (`16.2%`) | `23` (`4.6%`) | `56` (`11.2%`) | `11` (`2.2%`) | `11` (`2.2%`) |
+| `CASE` / `IIF` conditionals | `116` (`23.2%`) | `95` (`19.0%`) | `91` (`18.2%`) | `78` (`15.6%`) | `81` (`16.2%`) | `88` (`17.6%`) | `83` (`16.6%`) | `79` (`15.8%`) | `52` (`10.4%`) | `81` (`16.2%`) | `89` (`17.8%`) |
+| Mean extracted query length (chars) | `371.6` | `443.8` | `381.8` | `434.1` | `419.9` | `358.1` | `670.8` | `338.6` | `357.1` | `244.1` | `287.7` |
 
 ### Key Comparative Takeaways
 
-1. **`Qwen2.5-Coder-32B-Instruct` leads `SQL-BLEU` (`0.3776`) and `Exact Match Accuracy` (`3.0%`, `15/500`):** Across the identical `500` SQLite questions, general-purpose `Qwen/Qwen2.5-Coder-32B-Instruct` ranks #1 in `SQL-BLEU` (`0.3776`), ahead of `seeklhy/OmniSQL-14B` (`0.3703`), `seeklhy/OmniSQL-32B` (`0.3699`), `Snowflake/Arctic-Text2SQL-R1-7B` (`0.3620`), `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` (`0.2906`), `Qwen/Qwen2.5-Coder-7B-Instruct` (`0.2880`), `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` (`0.2766`), `griffith-bigdata/FINER-SQL-3B-v2` (`0.2646`), and `Qwen/Qwen2.5-Coder-3B-Instruct` (`0.2130`). `Qwen2.5-Coder-32B-Instruct` also leads component-level F1 across `select` (`0.356`), `group` (`0.392`), and `order` (`0.195`).
-2. **`OmniSQL-32B` and `Arctic-Text2SQL-R1-7B` deliver the highest `Valid SQL Rate` (`95.4%` and `96.0%`):** While `Qwen2.5-Coder-32B` leads token-level AST overlap and exact matches, domain-specialized `seeklhy/OmniSQL-32B` (`95.4%`, `477/500`) and `Snowflake/Arctic-Text2SQL-R1-7B` (`96.0%`, `480/500`) incur fewer column and table hallucination errors (`21` and `16` `unknown_column` errors, respectively, vs. `38` for `Qwen2.5-Coder-32B`). `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` reaches `93.8%` `Valid SQL Rate` (`469/500`) and `100.0%` parse success (`500/500`), but records lower `SQL-BLEU` (`0.2766`) due to length disparity under direct prompting.
+1. **`Qwen/Qwen3.8-27B (thinking off)` leads `SQL-BLEU` (`0.4243`), `Valid SQL Rate` (`96.6%`), and `Exact Match Accuracy` (`3.0%`, tied):** Evaluated with `--no-enable-thinking` (`0` truncations, `497/500` parsed), general-purpose `Qwen/Qwen3.8-27B (thinking off)` ranks #1 in `SQL-BLEU` (`0.4243`, `+0.0467` over `Qwen/Qwen2.5-Coder-32B-Instruct` at `0.3776`), ahead of `seeklhy/OmniSQL-14B` (`0.3703`), `seeklhy/OmniSQL-32B` (`0.3699`), `Snowflake/Arctic-Text2SQL-R1-7B` (`0.3620`), `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` (`0.2906`), `Qwen/Qwen2.5-Coder-7B-Instruct` (`0.2880`), `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` (`0.2766`), `griffith-bigdata/FINER-SQL-3B-v2` (`0.2646`), and `Qwen/Qwen2.5-Coder-3B-Instruct` (`0.2130`). It also leads component-level F1 across `select` (`0.385`), `where` (`0.159`), `group(no Having)` (`0.621`), `group` (`0.482`), `and/or` (`0.717`), and `keywords` (`0.319`), while `Qwen2.5-Coder-32B-Instruct` retains the lead on `order` (`0.195`).
+2. **`Qwen3.8-27B (thinking off)`, `Arctic-Text2SQL-R1-7B`, and `OmniSQL-32B` deliver the highest `Valid SQL Rate` (`96.6%`, `96.0%`, and `95.4%`):** `Qwen/Qwen3.8-27B (thinking off)` reaches `96.6%` (`483/500`) with `0` `unknown_table` errors and `14` `unknown_column` errors—fewer than domain-specialized `Snowflake/Arctic-Text2SQL-R1-7B` (`96.0%`, `480/500`, `16` `unknown_column`) and `seeklhy/OmniSQL-32B` (`95.4%`, `477/500`, `21` `unknown_column`), and well ahead of `Qwen2.5-Coder-32B-Instruct` (`90.4%`, `38` `unknown_column`). `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` reaches `93.8%` `Valid SQL Rate` (`469/500`) and `100.0%` parse success (`500/500`), but records lower `SQL-BLEU` (`0.2766`) due to length disparity under direct prompting.
 3. **`NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` outperforms `Qwen2.5-Coder-7B-Instruct` on `SQL-BLEU`, `Valid SQL Rate`, and `Exact Match Accuracy`:** Evaluated with `--no-enable-thinking` (`enable_thinking=False` in the chat template) so completions fit within the standard `2048`-token cap (`20` truncations, `447/500` parsed), the 4B looped model reaches `0.2906` `SQL-BLEU`, `74.4%` `Valid SQL Rate` (`372/500`, `63` `unknown_column` errors vs. `107` for `Qwen2.5-Coder-7B`), and `1.4%` `Exact Match Accuracy` (`7/500` vs. `6/500`), while emitting longer queries (`1.249` length ratio, `670.8` mean chars) and `47` `syntax_error` failures.
-4. **`Exact Match Accuracy` remains low (`1.2%`–`3.0%`) across all 9 models:** `Qwen2.5-Coder-32B-Instruct` leads at `3.0%` (`15/500`), followed by `OmniSQL-32B` at `2.6%` (`13/500`), `OmniSQL-14B`, `Arctic-Text2SQL-R1-7B`, and `Arctic-ExCoT-32B` at `2.4%` (`12/500` each), `NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` at `1.4%` (`7/500`), and `1.2%` (`6/500`) across `Qwen2.5-Coder-7B`, `FINER-SQL-3B`, and `Qwen2.5-Coder-3B`. `reference_parse_success_rate = 1.0` holds across all `500` gold queries.
-5. **Length alignment and structural habits drive `SQL-BLEU`:** High unigram/bigram token precision alone does not guarantee high `SQL-BLEU` if generated query length deviates sharply from gold. Models that preserve natural clause lengths and avoid heavy brevity penalties (`Qwen2.5-Coder-32B` length ratio `0.855`, `OmniSQL-14B` `0.900`, `OmniSQL-32B` `0.886`, `Dory1.0-4B (thinking off)` `1.249`) outscore models that under-generate.
-6. **Truncated completions and wildcards:** `OmniSQL-14B`, `OmniSQL-32B`, and `Arctic-ExCoT-32B` complete all `500` rows with `0` truncations (with `0.0%`, `0.0%`, and `0.8%` wildcards, respectively). `Qwen2.5-Coder-32B` truncated on `4` queries, `Arctic-Text2SQL-R1-7B` truncated on `9`, and `NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` truncated on `20` (`0.9%` wildcards on parsed rows).
+4. **`Exact Match Accuracy` remains low (`1.2%`–`3.0%`) across all 10 models:** `Qwen/Qwen3.8-27B (thinking off)` and `Qwen2.5-Coder-32B-Instruct` tie for #1 at `3.0%` (`15/500` each), followed by `OmniSQL-32B` at `2.6%` (`13/500`), `OmniSQL-14B`, `Arctic-Text2SQL-R1-7B`, and `Arctic-ExCoT-32B` at `2.4%` (`12/500` each), `NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` at `1.4%` (`7/500`), and `1.2%` (`6/500`) across `Qwen2.5-Coder-7B`, `FINER-SQL-3B`, and `Qwen2.5-Coder-3B`. `reference_parse_success_rate = 1.0` holds across all `500` gold queries.
+5. **Length alignment and structural habits drive `SQL-BLEU`:** High unigram/bigram token precision alone does not guarantee high `SQL-BLEU` if generated query length deviates sharply from gold. Models that preserve natural clause lengths and avoid brevity penalties (`Qwen3.8-27B (thinking off)` length ratio `1.022` / `BP = 1.000`, `OmniSQL-14B` `0.900`, `OmniSQL-32B` `0.886`, `Qwen2.5-Coder-32B` `0.855`) outscore models that under-generate.
+6. **Truncated completions and wildcards:** `Qwen3.8-27B (thinking off)`, `OmniSQL-14B`, `OmniSQL-32B`, and `Arctic-ExCoT-32B` complete all `500` rows with `0` truncations (`0.2%`, `0.0%`, `0.0%`, and `0.8%` wildcards, respectively). `Qwen2.5-Coder-32B` truncated on `4` queries, `Arctic-Text2SQL-R1-7B` truncated on `9`, and `NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` truncated on `20` (`0.9%` wildcards on parsed rows).
 7. **Metric complementarity:** `Valid SQL Rate`, `SQL-BLEU`, `ComponentMatching`, and `ExactMatching` capture orthogonal signals—dialect/schema validity vs. AST token overlap vs. per-clause F1 vs. whole-query structural equivalence—and complement execution accuracy (`EX`).
 
 ## Comparison with Official BIRD Benchmark Evaluation
