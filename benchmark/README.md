@@ -394,4 +394,7 @@ How do the metrics computed by `group_by_vibes` compare with the official evalua
 3. **Reference-Free Screening on Non-Public Tasks (`--no-gold-only`):**
    * Beyond the `250` public-gold tasks, Spider 2.0-Lite includes `297` tasks whose reference SQL/outputs are held back (`547` total).
    * Passing `--no-gold-only` runs `ValidSqlRate` and `WildcardDetector` across all `547` tasks to audit syntax conformance, schema grounding, and wildcard emission without requiring gold SQL.
+4. **Single-Shot Evaluation vs. Official Agentic Execution Loops:**
+   * Official Spider 2.0-Lite leaderboard entries typically wrap models in multi-step agent harnesses with schema linking, live warehouse execution, and iterative error correction, whereas `benchmark/spider2_lite_eval.py` evaluates standalone models in single-shot mode under a uniform `12,000`-character schema prompt budget and `2048`-token output cap.
+   * This isolation explains two divergences in single-shot results: `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` (trained for execution-guided chain-of-thought) ranks #6 in `SQL-BLEU` (`0.0940`, `38.4%` `Valid SQL Rate`) without multi-turn execution feedback—trailing `Qwen/Qwen2.5-Coder-32B-Instruct` (`0.1401`) and `seeklhy/OmniSQL-32B` (`0.1304`)—while `Qwen/Qwen3.8-27B (thinking off)` hits `43` truncations at the `2048`-token cap (pulling `SQL-BLEU` to #3 at `0.1303`) while still leading overall `Valid SQL Rate` (`56.0%`) and Snowflake `Valid SQL Rate` (`44.0%` vs. `17.9%` for the next-highest model).
 
