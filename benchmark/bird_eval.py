@@ -228,14 +228,24 @@ def _resolve_model(model: str) -> str:
     return MODEL_PRESETS.get(model, model)
 
 
-def _build_chat_prompt(tokenizer: Any, prompt_text: str) -> str:
+def _build_chat_prompt(
+    tokenizer: Any,
+    prompt_text: str,
+    *,
+    enable_thinking: bool | None = None,
+) -> str:
     """Apply chat template when available, otherwise return the raw prompt."""
     if getattr(tokenizer, "chat_template", None):
+        kwargs: dict[str, Any] = {
+            "tokenize": False,
+            "add_generation_prompt": True,
+        }
+        if enable_thinking is not None:
+            kwargs["enable_thinking"] = enable_thinking
         return str(
             tokenizer.apply_chat_template(
                 [{"role": "user", "content": prompt_text}],
-                tokenize=False,
-                add_generation_prompt=True,
+                **kwargs,
             )
         )
     return prompt_text
@@ -369,9 +379,10 @@ def _build_record(
     seed: int,
     model_id: str,
     sqlglot_ver: str,
+    enable_thinking: bool | None = None,
 ) -> dict[str, Any]:
     """Build a single benchmark JSONL output record."""
-    return {
+    record: dict[str, Any] = {
         "question_id": row["question_id"],
         "db_id": str(row["db_id"]),
         "difficulty": row.get("difficulty"),
@@ -389,6 +400,9 @@ def _build_record(
         "group_by_vibes_version": gbv_version,
         "sqlglot_version": sqlglot_ver,
     }
+    if enable_thinking is not None:
+        record["enable_thinking"] = enable_thinking
+    return record
 
 
 def _load_hf_model(
@@ -419,6 +433,7 @@ def _create_hf_batch_iterator(
     max_new_tokens: int,
     batch_size: int,
     dtype_name: str,
+    enable_thinking: bool | None = None,
 ) -> Iterator[tuple[BatchResults, float]]:
     """Initialize Hugging Face model/tokenizer and yield `(batch_results, elapsed)` per batch."""
     try:
@@ -471,7 +486,10 @@ def _create_hf_batch_iterator(
     def _iterate() -> Iterator[tuple[BatchResults, float]]:
         for batch in chunks:
             t0 = time.monotonic()
-            chat_prompts = [_build_chat_prompt(tokenizer, prompt_text) for _, prompt_text in batch]
+            chat_prompts = [
+                _build_chat_prompt(tokenizer, prompt_text, enable_thinking=enable_thinking)
+                for _, prompt_text in batch
+            ]
             inputs = tokenizer(
                 chat_prompts,
                 return_tensors="pt",
@@ -520,6 +538,7 @@ def _create_vllm_batch_iterator(
     max_model_len: int | None,
     prefix_caching: bool | None,
     seed: int,
+    enable_thinking: bool | None = None,
 ) -> Iterator[tuple[BatchResults, float]]:
     """Initialize vLLM engine and yield `(chunk_results, elapsed)` per checkpointed chunk."""
     try:
@@ -545,7 +564,9 @@ def _create_vllm_batch_iterator(
 
     prepared_items: list[tuple[dict[str, Any], list[int], int]] = []
     for row, prompt_text in zip(pending, raw_prompts, strict=True):
-        chat_prompt = _build_chat_prompt(tokenizer, prompt_text)
+        chat_prompt = _build_chat_prompt(
+            tokenizer, prompt_text, enable_thinking=enable_thinking
+        )
         raw_ids = tokenizer.encode(chat_prompt, add_special_tokens=add_special_tokens)
         token_ids = [int(tok) for tok in raw_ids]
         effective_max_tokens = max_new_tokens
@@ -683,6 +704,7 @@ def run_generate(args: argparse.Namespace) -> int:
         for row in pending
     ]
 
+    enable_thinking = getattr(args, "enable_thinking", None)
     if args.backend == "vllm":
         batch_iter = _create_vllm_batch_iterator(
             pending=pending,
@@ -694,6 +716,7 @@ def run_generate(args: argparse.Namespace) -> int:
             max_model_len=args.max_model_len,
             prefix_caching=args.prefix_caching,
             seed=args.seed,
+            enable_thinking=enable_thinking,
         )
     else:
         batch_iter = _create_hf_batch_iterator(
@@ -703,6 +726,7 @@ def run_generate(args: argparse.Namespace) -> int:
             max_new_tokens=args.max_new_tokens,
             batch_size=effective_batch_size,
             dtype_name=args.dtype,
+            enable_thinking=enable_thinking,
         )
 
     sqlglot_ver = importlib.metadata.version("sqlglot")
@@ -728,6 +752,7 @@ def run_generate(args: argparse.Namespace) -> int:
                     seed=args.seed,
                     model_id=model_id,
                     sqlglot_ver=sqlglot_ver,
+                    enable_thinking=enable_thinking,
                 )
                 out_fh.write(json.dumps(record) + "\n")
                 out_fh.flush()
@@ -924,6 +949,15 @@ def build_parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         default=None,
         help="Explicitly enable or disable vLLM prefix caching (--backend vllm only).",
+    )
+    gen.add_argument(
+        "--enable-thinking",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Explicitly set `enable_thinking` in `tokenizer.apply_chat_template` "
+            "(e.g. `--no-enable-thinking` to disable reasoning mode)."
+        ),
     )
     gen.add_argument(
         "--resume",
