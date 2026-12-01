@@ -789,3 +789,29 @@ assert not loaded, f"Unexpected ML modules imported: {{sorted(loaded)}}"
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
+
+
+def test_build_chat_prompt_inkling_thinking_off(bird_eval: Any) -> None:
+    calls: list[dict[str, Any]] = []
+
+    class FakeInklingTokenizer:
+        chat_template = (
+            "{%- set effort = reasoning_effort -%}"
+            "<|message_user|><|content_text|><|end_message|><|message_model|><|content_text|>"
+        )
+
+        def apply_chat_template(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
+            calls.append({"messages": messages, **kwargs})
+            return (
+                "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|>"
+                f"<|message_user|><|content_text|>{messages[0]['content']}<|end_message|>"
+            )
+
+    prompt = bird_eval._build_chat_prompt(
+        FakeInklingTokenizer(),
+        "SELECT 1",
+        enable_thinking=False,
+    )
+    assert calls[0]["reasoning_effort"] == "none"
+    assert "enable_thinking" not in calls[0]
+    assert prompt.endswith("<|message_model|><|content_text|>")

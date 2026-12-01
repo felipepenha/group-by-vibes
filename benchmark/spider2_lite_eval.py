@@ -487,14 +487,29 @@ def _build_chat_prompt(
             "tokenize": False,
             "add_generation_prompt": True,
         }
-        if enable_thinking is not None:
+        template = getattr(tokenizer, "chat_template", "") or ""
+        template_str = template if isinstance(template, str) else str(template)
+        if enable_thinking is False:
+            if "reasoning_effort" in template_str and "enable_thinking" not in template_str:
+                kwargs["reasoning_effort"] = "none"
+            else:
+                kwargs["enable_thinking"] = False
+        elif enable_thinking is not None:
             kwargs["enable_thinking"] = enable_thinking
-        return str(
+        prompt = str(
             tokenizer.apply_chat_template(
                 [{"role": "user", "content": prompt_text}],
                 **kwargs,
             )
         )
+        if (
+            enable_thinking is False
+            and "<|message_model|>" in template_str
+            and "<|content_text|>" in template_str
+            and not prompt.endswith("<|message_model|><|content_text|>")
+        ):
+            prompt += "<|message_model|><|content_text|>"
+        return prompt
     return prompt_text
 
 
