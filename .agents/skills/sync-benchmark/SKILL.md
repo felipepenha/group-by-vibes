@@ -48,12 +48,15 @@ benchmark logs using [`sync_examples.py`](./scripts/sync_examples.py).
      `benchmark/logs/*.jsonl` to `benchmark/logs/<stem>_scores.json`, dispatching
      `bird_*.jsonl` to `benchmark/bird_eval.py score` and `spider2_lite_*.jsonl`
      to `benchmark/spider2_lite_eval.py score`.
-   * Regenerates the BIRD Markdown tables in `benchmark/README.md` from
-     `## Comparative Evaluation Report` (or `## Sample Evaluation Report`) up to
-     `### Key Comparative Takeaways`, and (when `spider2_lite_*.jsonl` logs are
-     present) regenerates `## Spider 2.0-Lite Comparative Evaluation Report`
-     (with per-dialect BigQuery / Snowflake / SQLite breakdowns), ordered
+   * Regenerates the BIRD Markdown tables in `benchmark/README.md` under
+     `## Comparative Evaluation Report` (or `## Sample Evaluation Report`), and
+     (when `spider2_lite_*.jsonl` logs are present) regenerates
+     `## Spider 2.0-Lite Comparative Evaluation Report` (with per-dialect
+     BigQuery / Snowflake / SQLite breakdowns and `failure_counts`), ordered
      left-to-right from greater `SQL-BLEU` to lower `SQL-BLEU`.
+   * Preserves the downstream structure in `benchmark/README.md`:
+     1. `## Comparative Evaluation Report` tables -> `### Key Comparative Takeaways` -> `## Comparison with Official BIRD Benchmark Evaluation`
+     2. `## Spider 2.0-Lite Comparative Evaluation Report` tables -> `### Key Comparative Takeaways` -> `## Comparison with Official Spider 2.0-Lite Benchmark Evaluation`
 
 3. **Refresh CLI commands and prose takeaways in `benchmark/README.md`**:
 
@@ -64,9 +67,10 @@ benchmark logs using [`sync_examples.py`](./scripts/sync_examples.py).
    * Keep all models ordered from **greater `SQL-BLEU` to lower `SQL-BLEU`**
      both **left-to-right** (tables, metadata, inline model lists) and
      **top-to-bottom** (`generate`, `tail -f`, and `score` command blocks).
-   * Update `### Key Comparative Takeaways` so observations, paired wins, failure
-     deltas, and metric trade-offs reflect the freshly generated tables and any
-     newly added evaluators.
+   * Update both `### Key Comparative Takeaways` subsections (BIRD Mini-Dev and
+     Spider 2.0-Lite) so observations, paired wins, failure deltas, and metric
+     trade-offs reflect the freshly generated tables and any newly added
+     evaluators.
    * **Latest Version Reporting:** `benchmark/README.md` MUST explicitly report
      the latest `group_by_vibes` (`group_by_vibes.__version__`) and `sqlglot`
      versions used to score the benchmark under `### Run Metadata`

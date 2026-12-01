@@ -1226,18 +1226,30 @@ def _update_readme_markdown(
         start_match = re.search(
             r"^## (?:Comparative|Sample) Evaluation Report\b", content, flags=re.MULTILINE
         )
-        takeaway_match = re.search(
-            r"^### Key Comparative Takeaways\b", content, flags=re.MULTILINE
-        )
-        if start_match and takeaway_match and takeaway_match.start() > start_match.start():
-            content = (
-                content[: start_match.start()]
-                + bird_block.rstrip()
-                + "\n\n"
-                + content[takeaway_match.start() :]
+        if start_match:
+            bird_rest = content[start_match.start() :]
+            bird_next_h2 = re.search(r"^## ", bird_rest[3:], flags=re.MULTILINE)
+            bird_takeaway = re.search(
+                r"^### Key Comparative Takeaways\b", bird_rest, flags=re.MULTILINE
             )
-        elif start_match:
-            content = content[: start_match.start()] + bird_block.rstrip() + "\n"
+            if bird_takeaway and (
+                not bird_next_h2 or bird_takeaway.start() < 3 + bird_next_h2.start()
+            ):
+                content = (
+                    content[: start_match.start()]
+                    + bird_block.rstrip()
+                    + "\n\n"
+                    + content[start_match.start() + bird_takeaway.start() :]
+                )
+            elif bird_next_h2:
+                content = (
+                    content[: start_match.start()]
+                    + bird_block.rstrip()
+                    + "\n\n"
+                    + content[start_match.start() + 3 + bird_next_h2.start() :]
+                )
+            else:
+                content = content[: start_match.start()] + bird_block.rstrip() + "\n"
         else:
             content = (
                 content.rstrip()
@@ -1254,7 +1266,9 @@ def _update_readme_markdown(
         if s2_start:
             rest = content[s2_start.start() :]
             s2_takeaway = re.search(
-                r"^### Spider 2\.0-Lite Takeaways\b", rest, flags=re.MULTILINE
+                r"^### (?:Key Comparative|Spider 2\.0-Lite) Takeaways\b",
+                rest,
+                flags=re.MULTILINE,
             )
             next_h2 = re.search(r"^## ", rest[3:], flags=re.MULTILINE)
             if s2_takeaway and (not next_h2 or s2_takeaway.start() < 3 + next_h2.start()):
@@ -1276,20 +1290,25 @@ def _update_readme_markdown(
             else:
                 content = content[: s2_start.start()] + spider2_block.rstrip() + "\n"
         else:
-            comp_match = re.search(
-                r"^## Comparison with Official BIRD Benchmark Evaluation\b",
+            s2_comp_match = re.search(
+                r"^## Comparison with Official Spider 2\.0-Lite Benchmark Evaluation\b",
                 content,
                 flags=re.MULTILINE,
             )
-            if comp_match:
+            s2_with_stub = (
+                spider2_block.rstrip()
+                + "\n\n### Key Comparative Takeaways\n\n"
+                + "* Update takeaways based on the tables above.\n"
+            )
+            if s2_comp_match:
                 content = (
-                    content[: comp_match.start()]
-                    + spider2_block.rstrip()
-                    + "\n\n"
-                    + content[comp_match.start() :]
+                    content[: s2_comp_match.start()]
+                    + s2_with_stub
+                    + "\n"
+                    + content[s2_comp_match.start() :]
                 )
             else:
-                content = content.rstrip() + "\n\n" + spider2_block.rstrip() + "\n"
+                content = content.rstrip() + "\n\n" + s2_with_stub
 
     readme_path.write_text(content, encoding="utf-8")
 
