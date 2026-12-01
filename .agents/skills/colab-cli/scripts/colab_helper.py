@@ -27,6 +27,22 @@ _ARCHIVE_PRUNE_DIRS = frozenset({".venv", ".git", "__pycache__", ".pytest_cache"
 _CONFIG_SUBDIRS = frozenset({"config", "configs", ".colab"})
 _REQ_SPLIT_RE = re.compile(r"[\s\[=<>!~;@]")
 _PEP503_RE = re.compile(r"[-_.]+")
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_STRUCTURED_PROGRESS_RE = re.compile(
+    r"\[PROGRESS\]\s*(?P<pct>\d+(?:\.\d+)?)%"
+    r"(?:\s*\(\s*(?P<done>\d+)\s*/\s*(?P<total>\d+)\s*\))?",
+    re.IGNORECASE,
+)
+_TQDM_PROGRESS_RE = re.compile(
+    r"(?P<pct>\d+(?:\.\d+)?)%\s*\|[^|]*\|\s*(?P<done>\d+)\s*/\s*(?P<total>\d+)"
+)
+_PERCENT_RE = re.compile(r"(?<!\d)(?P<pct>100(?:\.0+)?|\d{1,2}(?:\.\d+)?)\s*%")
+_LABELED_FRACTION_RE = re.compile(
+    r"(?:\b(?:epoch|step|batch|iter(?:ation)?|item|sample|cell|chunk|shard|task|job)s?\s*[:#]?\s*"
+    r"(?P<done>\d+)\s*/\s*(?P<total>\d+)\b"
+    r"|[\[(]\s*(?P<done_b>\d+)\s*/\s*(?P<total_b>\d+)\s*[\])])",
+    re.IGNORECASE,
+)
 
 
 class ColabCLINotFoundError(RuntimeError):
@@ -483,6 +499,117 @@ def build_sync_archive(project_dir: Path, output_tar_gz: Path) -> Path:
     return output_tar_gz
 
 
+def format_progress_bar(percent: float | None, width: int = 20) -> str:
+    """Render a fixed-width Unicode progress bar for a 0..100 percentage."""
+    if percent is None:
+        return f"[{'░' * width}]"
+    clamped = max(0.0, min(100.0, float(percent)))
+    filled = int(round((clamped / 100.0) * width))
+    return f"[{'█' * filled}{'░' * (width - filled)}]"
+
+
+def parse_progress_text(text: str, width: int = 20) -> dict[str, Any]:
+    """Extract the latest batch job progress snapshot from streamed log text.
+
+    Recognizes (in priority order per line, scanning from newest to oldest):
+    1. Structured `[PROGRESS] 42.5% (85/200) ...` lines
+    2. `tqdm` progress bars (`42%|████| 85/200 [...]`)
+    3. Labeled counters or bracketed ratios (`Epoch 3/10`, `Step 45/100`, `(85/200)`)
+    4. Generic percentages (`65%`, `65.5%`)
+    """
+    cleaned = _ANSI_ESCAPE_RE.sub("", text)
+    # Split on both newlines and carriage returns so overwritten tqdm lines are preserved.
+    segments = [seg.strip() for seg in re.split(r"[\r\n]+", cleaned) if seg.strip()]
+
+    for line in reversed(segments):
+        m = _STRUCTURED_PROGRESS_RE.search(line)
+        if m:
+            pct = max(0.0, min(100.0, float(m.group("pct"))))
+            done = int(m.group("done")) if m.group("done") is not None else None
+            total = int(m.group("total")) if m.group("total") is not None else None
+            return {
+                "found": True,
+                "percent": round(pct, 1),
+                "completed": done,
+                "total": total,
+                "bar": format_progress_bar(pct, width=width),
+                "source": "structured",
+                "line": line,
+            }
+
+        m = _TQDM_PROGRESS_RE.search(line)
+        if m:
+            done = int(m.group("done"))
+            total = int(m.group("total"))
+            pct = (done / total * 100.0) if total > 0 else float(m.group("pct"))
+            pct = max(0.0, min(100.0, pct))
+            return {
+                "found": True,
+                "percent": round(pct, 1),
+                "completed": done,
+                "total": total,
+                "bar": format_progress_bar(pct, width=width),
+                "source": "tqdm",
+                "line": line,
+            }
+
+        frac_matches = list(_LABELED_FRACTION_RE.finditer(line))
+        pct_matches = list(_PERCENT_RE.finditer(line))
+        if frac_matches:
+            fm = frac_matches[-1]
+            done_str = fm.group("done") or fm.group("done_b")
+            total_str = fm.group("total") or fm.group("total_b")
+            done = int(done_str)
+            total = int(total_str)
+            if total > 0 and done <= total:
+                pct = float(pct_matches[-1].group("pct")) if pct_matches else (done / total * 100.0)
+                pct = max(0.0, min(100.0, pct))
+                return {
+                    "found": True,
+                    "percent": round(pct, 1),
+                    "completed": done,
+                    "total": total,
+                    "bar": format_progress_bar(pct, width=width),
+                    "source": "counter",
+                    "line": line,
+                }
+
+        if pct_matches:
+            pct = max(0.0, min(100.0, float(pct_matches[-1].group("pct"))))
+            return {
+                "found": True,
+                "percent": round(pct, 1),
+                "completed": None,
+                "total": None,
+                "bar": format_progress_bar(pct, width=width),
+                "source": "percent",
+                "line": line,
+            }
+
+    return {
+        "found": False,
+        "percent": None,
+        "completed": None,
+        "total": None,
+        "bar": format_progress_bar(None, width=width),
+        "source": None,
+        "line": segments[-1] if segments else None,
+    }
+
+
+def format_progress_summary(snapshot: dict[str, Any]) -> str:
+    """Format a parsed progress snapshot into a single human-readable monitor line."""
+    bar = snapshot["bar"]
+    pct = snapshot["percent"]
+    done = snapshot["completed"]
+    total = snapshot["total"]
+    if pct is None:
+        return f"{bar} N/A (waiting for progress output)"
+    if done is not None and total is not None:
+        return f"{bar} {pct:.1f}% ({done}/{total})"
+    return f"{bar} {pct:.1f}%"
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Colab CLI skill helper")
     sub = parser.add_subparsers(dest="subcommand", required=True)
@@ -498,6 +625,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p_archive = sub.add_parser("archive", help="Create a filtered tar.gz sync archive")
     p_archive.add_argument("project_dir", type=Path)
     p_archive.add_argument("output_tar_gz", type=Path)
+
+    p_progress = sub.add_parser(
+        "progress",
+        help="Parse latest batch job progress percentage from a log file (or stdin with '-')",
+    )
+    p_progress.add_argument("log_file", type=str)
+    p_progress.add_argument("--width", type=int, default=20)
+    p_progress.add_argument("--json", action="store_true", dest="as_json")
 
     return parser.parse_args(argv)
 
@@ -544,6 +679,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.subcommand == "archive":
         build_sync_archive(args.project_dir, args.output_tar_gz)
         print(str(args.output_tar_gz))
+        return 0
+
+    if args.subcommand == "progress":
+        if args.log_file == "-":
+            raw_text = sys.stdin.read()
+        else:
+            log_path = Path(args.log_file)
+            if not log_path.is_file():
+                print(f"Log file not found: {log_path}", file=sys.stderr)
+                return 1
+            raw_text = log_path.read_text(encoding="utf-8", errors="replace")
+        snapshot = parse_progress_text(raw_text, width=max(4, args.width))
+        if args.as_json:
+            print(json.dumps(snapshot, indent=2))
+        else:
+            print(format_progress_summary(snapshot))
         return 0
 
     return 2

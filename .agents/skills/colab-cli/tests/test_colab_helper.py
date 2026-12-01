@@ -360,5 +360,91 @@ class ConfigDiscoveryAndPlanTests(unittest.TestCase):
             self.assertEqual(payload["plan"]["mode"], "persistent")
 
 
+class ProgressParsingTests(unittest.TestCase):
+    def test_parse_structured_tqdm_counter_percent_and_empty(self) -> None:
+        # 1. Structured [PROGRESS] line (newest wins over older lines)
+        structured = (
+            "[PROGRESS] 10.0% (20/200) | elapsed=00m10s\n"
+            "some regular log output\n"
+            "[PROGRESS] 42.5% (85/200) | elapsed=01m02s | eta=01m24s\n"
+        )
+        snap = colab_helper.parse_progress_text(structured, width=10)
+        self.assertTrue(snap["found"])
+        self.assertEqual(snap["percent"], 42.5)
+        self.assertEqual(snap["completed"], 85)
+        self.assertEqual(snap["total"], 200)
+        self.assertEqual(snap["source"], "structured")
+        self.assertEqual(snap["bar"], "[████░░░░░░]")
+        self.assertEqual(
+            colab_helper.format_progress_summary(snap),
+            "[████░░░░░░] 42.5% (85/200)",
+        )
+
+        # 2. tqdm carriage-return updates with ANSI codes
+        tqdm_log = (
+            "\x1b[32m 20%|██        | 40/200 [00:20<01:20]\r"
+            " 75%|███████▌  | 150/200 [01:15<00:25, 2.00it/s]\x1b[0m"
+        )
+        snap_tqdm = colab_helper.parse_progress_text(tqdm_log, width=10)
+        self.assertTrue(snap_tqdm["found"])
+        self.assertEqual(snap_tqdm["percent"], 75.0)
+        self.assertEqual(snap_tqdm["completed"], 150)
+        self.assertEqual(snap_tqdm["total"], 200)
+        self.assertEqual(snap_tqdm["source"], "tqdm")
+
+        # 3. Labeled counter (Epoch / Step)
+        counter_log = "Starting training...\nEpoch 3/10 loss=0.41\n"
+        snap_cnt = colab_helper.parse_progress_text(counter_log, width=10)
+        self.assertTrue(snap_cnt["found"])
+        self.assertEqual(snap_cnt["percent"], 30.0)
+        self.assertEqual(snap_cnt["completed"], 3)
+        self.assertEqual(snap_cnt["total"], 10)
+        self.assertEqual(snap_cnt["source"], "counter")
+
+        # 4. Generic percentage only
+        pct_log = "Indexing dataset: 88.5% complete\n"
+        snap_pct = colab_helper.parse_progress_text(pct_log, width=10)
+        self.assertTrue(snap_pct["found"])
+        self.assertEqual(snap_pct["percent"], 88.5)
+        self.assertIsNone(snap_pct["completed"])
+        self.assertEqual(snap_pct["source"], "percent")
+        self.assertEqual(colab_helper.format_progress_summary(snap_pct), "[█████████░] 88.5%")
+
+        # 5. Indeterminate / no progress found
+        snap_none = colab_helper.parse_progress_text("Warming up CUDA kernels...\n", width=10)
+        self.assertFalse(snap_none["found"])
+        self.assertIsNone(snap_none["percent"])
+        self.assertIn("N/A", colab_helper.format_progress_summary(snap_none))
+
+    def test_progress_cli_subcommand_file_json_stdin_and_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "batch.log"
+            log_path.write_text("[PROGRESS] 60.0% (120/200)\n", encoding="utf-8")
+
+            stdout_buf = io.StringIO()
+            with contextlib.redirect_stdout(stdout_buf):
+                rc = colab_helper.main(["progress", str(log_path), "--json"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(stdout_buf.getvalue())
+            self.assertEqual(payload["percent"], 60.0)
+            self.assertEqual(payload["completed"], 120)
+            self.assertEqual(payload["total"], 200)
+
+            stdout_text = io.StringIO()
+            with (
+                mock.patch("sys.stdin", io.StringIO("Step 50/100\n")),
+                contextlib.redirect_stdout(stdout_text),
+            ):
+                rc_stdin = colab_helper.main(["progress", "-", "--width", "10"])
+            self.assertEqual(rc_stdin, 0)
+            self.assertEqual(stdout_text.getvalue().strip(), "[█████░░░░░] 50.0% (50/100)")
+
+            stderr_buf = io.StringIO()
+            with mock.patch("sys.stderr", stderr_buf):
+                rc_missing = colab_helper.main(["progress", str(Path(tmp) / "nope.log")])
+            self.assertEqual(rc_missing, 1)
+            self.assertIn("Log file not found", stderr_buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

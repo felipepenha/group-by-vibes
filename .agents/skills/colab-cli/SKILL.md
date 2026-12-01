@@ -3,16 +3,16 @@ name: colab-cli
 description: >-
   Manage Google Colab VM sessions via `google-colab-cli` (from `PATH`, a
   project `uv` environment, or `uvx`). Use when asked to check Colab
-  sessions/usage, provision a new CPU/GPU/TPU runtime, run scripts or commands
-  on Colab, install packages, sync files, inspect logs, or stop/clean up
-  sessions. Reads `colab.toml` when present to configure session name and
-  resources automatically, and asks the user for resource options when no
-  `colab.toml` is present.
+  sessions/usage, provision a new CPU/GPU/TPU runtime, run scripts or batch
+  jobs on Colab with live percentage-complete monitoring, install packages,
+  sync files, inspect logs, or stop/clean up sessions. Reads `colab.toml` when
+  present to configure session name and resources automatically, and asks the
+  user for resource options when no `colab.toml` is present.
 license: MIT (see LICENSE)
 compatibility: Requires macOS or Linux, network access to Google Colab, and google-colab-cli (or uv/uvx); optional helper requires Python 3.11+.
 metadata:
   author: felipepenha
-  version: "1.0.0"
+  version: "1.2.0"
   repository: https://github.com/felipepenha/agents
 ---
 
@@ -34,7 +34,7 @@ Before running any command, resolve how to invoke `colab` in this order (do **no
 3. **Zero-install `uvx` fallback:** Else if `command -v uvx >/dev/null 2>&1` is available, invoke `uvx --from google-colab-cli==0.8.0 colab ...` (or `uv tool run --from google-colab-cli==0.8.0 colab ...` if only `uv` is on `PATH`). (`--from google-colab-cli==0.8.0` pins the package version and is required because the PyPI package name differs from the `colab` binary; `uv` caches the tool after the first run without touching the project.)
 4. **Neither `colab` nor `uv`/`uvx` is installed:** Stop and ask the user how they would like to install it (recommended: install `uv` and run `uv tool install google-colab-cli==0.8.0`, or `pipx install google-colab-cli==0.8.0`).
 
-You can also use the zero-dependency helper [`scripts/colab_helper.py`](scripts/colab_helper.py) to resolve the CLI (`python3 -B <skill_dir>/scripts/colab_helper.py resolve`) or compute a validated execution plan (`python3 -B <skill_dir>/scripts/colab_helper.py plan <target_dir>`).
+You can also use the zero-dependency helper [`scripts/colab_helper.py`](scripts/colab_helper.py) to resolve the CLI (`python3 -B <skill_dir>/scripts/colab_helper.py resolve`), compute a validated execution plan (`python3 -B <skill_dir>/scripts/colab_helper.py plan <target_dir>`), or parse live batch-job progress (`python3 -B <skill_dir>/scripts/colab_helper.py progress <log_file>`).
 
 In all examples below, `colab` refers to the resolved invocation (`colab`, `uv run colab`, `uvx --from google-colab-cli==0.8.0 colab`, or `uv tool run --from google-colab-cli==0.8.0 colab`).
 
@@ -96,7 +96,7 @@ Execution flow when `colab.toml` is found:
    - `type = "cpu"` → no `--gpu`/`--tpu` flag
    - `type = "gpu"` → `--gpu <accelerator>`
    - `type = "tpu"` → `--tpu <accelerator>`
-   - `high_mem = true` → `--high-mem` (only for CPU, `T4`, `A100`; omit for single-shape accelerators `L4`, `V5E1`, `V6E1`)
+   - `high_mem = true` → `--high-mem` (for dual-shape runtimes CPU, `T4`, `A100`, and optional for `G4`, `H100`; omit for single-shape accelerators `L4`, `V5E1`, `V6E1`)
 2. **Direct ephemeral `.py` (`lifecycle = "ephemeral"` only when `sync_dir` is false/omitted, `install_pyproject` is false/omitted or `<project_dir>/pyproject.toml` does not exist, and `entrypoint` is a `.py` file):**
    - Run `colab run <resource flags> [-s <name>] <project_dir>/<entrypoint>` (auto-stops the VM on exit).
 3. **Managed flow (`lifecycle = "persistent"`, or `lifecycle = "ephemeral"` with `sync_dir = true`, `install_pyproject = true`, or a `.ipynb` entrypoint):**
@@ -119,18 +119,49 @@ Execution flow when `colab.toml` is found:
 4. Only ask the user if `colab.toml` is missing a required value (e.g. `type = "gpu"` with no `accelerator`).
 
 ### Case B: No `colab.toml` is present (ask the user first)
-Unless the user has already explicitly specified the exact hardware and session preferences:
+Unless the user has already explicitly specified the exact hardware, memory tier, and session preferences:
 
-1. Check existing active sessions (`colab sessions`) and compute-unit balance (`colab usage`) so you can inform the user if a usable session already exists.
-2. **Ask the user which resource options to choose from** (use `ask_question` when available):
-   - **Accelerator / Resource type:**
-     - **CPU** *(default — omit `--gpu` and `--tpu`)*
-     - **GPU (`--gpu`):** `T4`, `L4`, `G4`, `H100`, `A100` *(availability varies by Colab subscription tier)*
-     - **TPU (`--tpu`):** `V5E1`, `V6E1` *(availability varies by Colab subscription tier)*
-   - **Memory shape (`--high-mem`):**
-     - Standard RAM vs. High-RAM (`--high-mem`, requires Colab Pro or Pro+ entitlement; applies to CPU, `T4`, `A100`, etc.; **ignored** for single-shape accelerators `L4`, `v5e1`, `v6e1`).
-   - **Lifecycle & naming** (if not specified):
-     - Persistent session (`colab new -s <name>`) vs. ephemeral one-shot job (`colab run ...`, auto-terminates on completion).
+1. **Run a quick pre-flight & freshness check** before prompting the user:
+   ```bash
+   colab new --help   # Instant local check: confirms currently supported --gpu, --tpu, and --high-mem options
+   colab sessions     # Checks whether a usable session already exists
+   colab usage        # Shows current compute-unit balance and active burn rate
+   ```
+   - **Reconcile against the installed CLI every time:** Compare the `Supported:` lists and `--high-mem` notes in `colab new --help` against the reference tables below. If the installed CLI adds a new accelerator or removes one, reflect the live `colab new --help` list in your prompt (for any newly added accelerator not yet in the tables, label its specs/burn rate as *"check Colab UI / `colab usage`"* instead of guessing).
+   - **CLI limitation:** `google-colab-cli` has **no** server-side catalog or pricing endpoint — it cannot query per-accelerator VRAM/RAM specs, burn rates, or plan entitlements remotely. The tables below are static reference estimates; run `colab update` if you want to check whether a newer CLI release has updated accelerator support.
+2. **Present every runtime alternative (Standard / Low Memory vs. High-RAM) clearly organized** and ask the user to choose:
+
+#### Included on Google AI Pro *(200 compute units/month)*
+
+| Option | Memory Tier | CLI Flags | VRAM / HBM | System RAM & CPU | Approx. Burn Rate | ~Hours / 200 Units |
+| --- | --- | --- | --- | --- | --- | --- |
+| **CPU — Standard** *(default)* | Standard (Low) | *(none)* | None | 12 GiB RAM, 2 cores | ~0.08 units/hr | ~2,500 hrs |
+| **CPU — High-RAM** | High-RAM | `--high-mem` | None | ~51 GiB RAM, 8 cores | ~0.14 units/hr | ~1,400 hrs |
+| **NVIDIA T4 — Standard** | Standard (Low) | `--gpu T4` | 16 GB (15 GB usable) | 12.7 GiB RAM | ~1.1 units/hr | ~180 hrs |
+| **NVIDIA T4 — High-RAM** | High-RAM | `--gpu T4 --high-mem` | 16 GB (15 GB usable) | 51 GiB RAM | ~1.3 units/hr | ~155 hrs |
+| **NVIDIA L4** | High-RAM *(single shape)* | `--gpu L4` | 24 GB | 53 GiB RAM, 12 cores | ~1.5 – 2.0 units/hr | ~100 – 130 hrs |
+| **NVIDIA A100 (40 GB)** | Standard | `--gpu A100` | 40 GB | 83.5 GiB RAM | ~5.3 – 5.4 units/hr | ~37 hrs |
+| **NVIDIA A100 (80 GB)** | High-RAM | `--gpu A100 --high-mem` | 80 GB | 83.5 GiB RAM (High-RAM) | ~6.8 – 7.5 units/hr | ~26 – 29 hrs |
+| **TPU v5e-1** | High-RAM *(single shape)* | `--tpu V5E1` | 16 GB HBM | High-RAM | ~2.9 – 3.0 units/hr | ~66 – 69 hrs |
+| **TPU v6e-1** | High-RAM *(single shape)* | `--tpu V6E1` | 32 GB HBM | High-RAM | ~4.1 units/hr | ~49 hrs |
+
+#### Pro+ / Ultra Only *(restricted since Aug 2026)*
+
+| Option | Memory Tier | CLI Flags | VRAM / HBM | System RAM & CPU | Approx. Burn Rate | ~Hours / 200 Units |
+| --- | --- | --- | --- | --- | --- | --- |
+| **NVIDIA G4 (RTX PRO 6000)** | High-RAM *(no low-RAM shape)* | `--gpu G4` *(optional `--high-mem`)* | 96 GB | 176 GiB RAM, 48 cores | ~8.7 – 10.1 units/hr | ~20 – 23 hrs |
+| **NVIDIA H100** | High-RAM *(no low-RAM shape)* | `--gpu H100` *(optional `--high-mem`)* | 80 GB | 167 GiB RAM | ~18.0 units/hr | ~11 hrs |
+
+**Memory-tier notes:**
+- **Dual-memory runtimes (Standard / Low Memory vs. High-RAM):** `CPU`, `T4`, and `A100` (40 GB Standard vs. 80 GB High-RAM) each offer two distinct choices. High-RAM (`--high-mem`) requires Colab Pro or Pro+ entitlement.
+- **Single-shape High-RAM runtimes:** `L4`, `TPU v5e-1`, and `TPU v6e-1` have no low-memory variant; `--high-mem` is ignored by `google-colab-cli`.
+- **Pro+ / Ultra GPUs:** `G4` (RTX PRO 6000) and `H100` provision High-RAM shapes (176 GiB / 167 GiB RAM) with no low-memory variant and require Colab Pro+ or Ultra.
+- Burn rates and runtime hours are approximate estimates based on 200 monthly compute units (Google AI Pro); actual rates vary dynamically and can be checked via `colab usage`.
+
+**How to prompt the user:**
+- Use your structured choice tool (`ask_question` when available) to ask for:
+  1. **Runtime & memory tier:** Present every applicable option in the organized order above (CPU → Pro GPUs → Pro TPUs → Pro+ / Ultra GPUs) with its memory tier, VRAM/RAM specs, approx. burn rate, and plan access (putting the best fit for the user's workload first as recommended). If the host's picker limits options per question (e.g., max 4 choices), render the full organized tables in your message first so all 11 alternatives stay visible, then ask the user to pick.
+  2. **Lifecycle & session name** (if not specified): **Persistent session** (`colab new -s <name>`, stays alive until `colab stop`) vs. **Ephemeral one-shot job** (`colab run ...` or managed `colab new` + `colab stop`, auto-terminates on completion).
 
 Do **not** guess or silently allocate a billable GPU/TPU without either a `colab.toml` or the user's explicit choice.
 
@@ -235,3 +266,48 @@ colab log -s <name> -o <export.ipynb>           # Also .md, .txt, .jsonl
 colab run --gpu T4 <train.py> --epochs 5        # Provisions, runs, and tears down VM
 colab run --gpu T4 -s debug --keep <train.py>   # Keep VM alive afterward
 ```
+
+---
+
+## 5. Batch Job Monitoring (% Complete)
+
+Whenever a **batch or long-running job** is sent to Colab (e.g., training epochs, batch inference, dataset processing, parameter sweeps, or multi-cell notebooks), keep an active monitor up showing **percentage complete** until the job finishes or fails.
+
+### 1. Launch with Unbuffered Streaming & No Idle Timeout
+- Always pass **`--timeout 0`** (the default 30 s idle-output timeout aborts silent setup/checkpoint phases) and **`--env PYTHONUNBUFFERED=1`** (or `python -u` when launching via `!python ...`) so progress flushes live instead of buffering until exit.
+- Start the command **asynchronously in the background** so the agent stays responsive while monitoring. Either read the background task's streamed output directly, or capture it to a temporary local log created with `mktemp`:
+  ```bash
+  TMP_LOG=$(mktemp /tmp/colab-batch-XXXXXX.log)
+  colab exec -s <name> -f <batch_job.py> --timeout 0 --env PYTHONUNBUFFERED=1 2>&1 | tee "$TMP_LOG"
+  ```
+  *(For ephemeral `.py` batch jobs, use `colab run <resource flags> --timeout 0 --env PYTHONUNBUFFERED=1 <batch_job.py> 2>&1 | tee "$TMP_LOG"`.)*
+
+### 2. Progress Reporting & Parsing
+- **When writing or wrapping a batch script** that does not already report progress, emit flushed structured lines (throttled sensibly—e.g., every N items or every few seconds—to avoid flooding logs):
+  ```python
+  print(f"[PROGRESS] {done / total * 100:.1f}% ({done}/{total})", flush=True)
+  ```
+- **When running existing scripts or ML frameworks**, parse their native progress output (`tqdm`, `Epoch X/Y`, `Step X/Y`, `Batch X/Y`, or `NN%`)—or use the helper to extract the latest percentage and bar:
+  ```bash
+  python3 -B <skill_dir>/scripts/colab_helper.py progress "$TMP_LOG"        # Human-readable bar + %
+  python3 -B <skill_dir>/scripts/colab_helper.py progress "$TMP_LOG" --json # Structured JSON snapshot
+  ```
+- If total work is genuinely unknown (e.g., open-ended stream or early-stopping without a fixed step count), report elapsed time, units completed, and `N/A` for percentage rather than fabricating an estimate.
+
+### 3. Live Monitor Loop (Non-Blocking)
+- **Keep the user informed continuously** until completion:
+  - Update the host's live status summary (`update_focus` when available, e.g., `"Colab batch job: 60.0% (120/200)"`).
+  - Post concise periodic monitor snapshots whenever percentage or stage meaningfully advances:
+    ```text
+    Colab Batch Monitor (`<name>` · `<hardware>`)
+    [████████████░░░░░░░░] 60.0% (120/200) | Elapsed: 04m 12s | ETA: ~02m 48s | Status: running
+    ```
+- **Use non-blocking wakeups:** Use the host's native timer/notification mechanism (e.g., `schedule` at a sensible cadence—15–30 s for short jobs, 60 s for multi-minute jobs—or background-task notifications). **Never** spin in a blocking shell `sleep` loop.
+- **Do not poll with a second `colab exec`:** While a batch job runs, the remote Jupyter kernel is busy and any extra `colab exec` queues behind it. Read the local background task's streamed output / `$TMP_LOG` instead (or, if the job was intentionally detached on the VM, inspect the remote log via `colab ssh -s <name> -- tail -n 20 <remote_log>`).
+
+### 4. Completion, Failure & Cleanup
+- As soon as the job reaches **`100%`** or exits with an error:
+  1. **Stop/cancel any active monitor timer immediately.**
+  2. Print the final monitor summary (`100.0%` completed, or failure status + traceback), total elapsed time, produced artifacts, and updated `colab usage` balance.
+  3. Remove any temporary local log file (`rm "$TMP_LOG"`).
+  4. For **ephemeral** jobs, ensure `colab stop -s <name>` runs (if using a managed session); for **persistent** sessions, remind or confirm with the user whether to stop the VM so idle compute units are not burned.

@@ -104,6 +104,59 @@ class SkillDocsTests(unittest.TestCase):
         ):
             self.assertIn(token, skill, f"Missing required guidance {token!r} in SKILL.md")
 
+    def test_resource_alternatives_and_freshness_check_documented(self) -> None:
+        required_options = (
+            "CPU — Standard",
+            "CPU — High-RAM",
+            "NVIDIA T4 — Standard",
+            "NVIDIA T4 — High-RAM",
+            "NVIDIA L4",
+            "NVIDIA A100 (40 GB)",
+            "NVIDIA A100 (80 GB)",
+            "TPU v5e-1",
+            "TPU v6e-1",
+            "NVIDIA G4 (RTX PRO 6000)",
+            "NVIDIA H100",
+            "Included on Google AI Pro",
+            "Pro+ / Ultra Only",
+            "colab new --help",
+            "colab update",
+        )
+        for doc_name in ("SKILL.md", "README.md"):
+            content = (SKILL_DIR / doc_name).read_text(encoding="utf-8")
+            for token in required_options:
+                self.assertIn(token, content, f"Missing resource option/guidance {token!r} in {doc_name}")
+
+        skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        for cli_flag in (
+            "`--high-mem`",
+            "`--gpu T4`",
+            "`--gpu T4 --high-mem`",
+            "`--gpu L4`",
+            "`--gpu A100`",
+            "`--gpu A100 --high-mem`",
+            "`--tpu V5E1`",
+            "`--tpu V6E1`",
+            "`--gpu G4`",
+            "`--gpu H100`",
+        ):
+            self.assertIn(cli_flag, skill, f"Missing CLI flag {cli_flag!r} in SKILL.md")
+
+    def test_batch_job_monitoring_documented(self) -> None:
+        skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        for token in (
+            "## 5. Batch Job Monitoring (% Complete)",
+            "--timeout 0",
+            "PYTHONUNBUFFERED=1",
+            "[PROGRESS]",
+            "colab_helper.py progress",
+            "Do not poll with a second `colab exec`",
+        ):
+            self.assertIn(token, skill, f"Missing batch monitoring guidance {token!r} in SKILL.md")
+
+        readme = (SKILL_DIR / "README.md").read_text(encoding="utf-8")
+        self.assertIn("percentage complete", readme)
+
     def test_bundled_example_config_pyproject_and_main(self) -> None:
         example_dir = SKILL_DIR / "example"
         config_path = example_dir / "colab.toml"

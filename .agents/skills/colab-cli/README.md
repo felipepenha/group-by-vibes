@@ -2,7 +2,7 @@
 
 Agent skill for operating Google Colab runtimes via `google-colab-cli` ([`SKILL.md`](SKILL.md)).
 
-Instead of memorizing and typing Google Colab CLI commands, you can ask your AI agent to provision runtimes, sync code, install dependencies, run scripts, inspect logs, and clean up sessions for you.
+Instead of memorizing and typing Google Colab CLI commands, you can ask your AI agent to provision runtimes, sync code, install dependencies, run and monitor batch jobs with live percentage complete, inspect logs, and clean up sessions for you.
 
 > **Platform note:** `google-colab-cli` currently supports **macOS and Linux** only.
 
@@ -73,10 +73,9 @@ remote_dir = "/content/app" # Destination directory on the VM when sync_dir = tr
 
 ### Option B: Interactive Resource Selection (No `colab.toml`)
 
-If no `colab.toml` is found in the target directory tree, the agent will check your active sessions and compute-unit balance, then **ask you to choose**:
-- **Hardware:** CPU, GPU (`T4`, `L4`, `G4`, `H100`, `A100`), or TPU (`V5E1`, `V6E1`)
-- **Memory shape:** Standard RAM or High-RAM (`--high-mem`)
-- **Lifecycle:** Persistent session or ephemeral one-shot run
+If no `colab.toml` is found in the target directory tree, the agent runs a quick pre-flight check (`colab new --help` to confirm the installed CLI's current `--gpu`, `--tpu`, and `--high-mem` options, plus `colab sessions` and `colab usage`), then **presents every Low-Memory (Standard) vs. High-RAM runtime alternative** clearly organized by plan tier and hardware type (see [Section 5](#5-typical-resources-on-google-ai-pro)) and asks you to choose:
+- **Runtime & memory tier:** Every applicable Standard (Low Memory) and High-RAM option across CPU, GPU, and TPU with VRAM/HBM, System RAM/CPU, approx. burn rate, and plan access
+- **Lifecycle & session name:** Persistent session (`colab new`) or ephemeral one-shot run (`colab run` / auto-stop)
 
 ---
 
@@ -105,6 +104,7 @@ When you're done, ask:
 | Run a configured project | *"Run `.agents/skills/colab-cli/example/` on Colab."* |
 | Provision a new runtime | *"Start a new Colab session for training."* *(agent asks for hardware)* |
 | Run a specific script | *"Run `train.py` on my existing Colab session."* |
+| Run & monitor a batch job | *"Run `batch_infer.py` on Colab and monitor progress until 100%."* *(agent keeps a live % complete monitor up)* |
 | Install dependencies | *"Install dependencies from `pyproject.toml` on my Colab session."* |
 | Transfer files | *"Download `/content/app/model.pt` from Colab to `./artifacts/`."* |
 | Open session in browser | *"Give me the browser URL for my active Colab session."* |
@@ -115,19 +115,30 @@ When you're done, ask:
 
 ## 5. Typical Resources on Google AI Pro
 
-**200 compute units** (monthly deposit on **Google AI Pro**) gives approximately the following runtime hours across Colab's accelerators:
+**200 compute units** (monthly deposit on **Google AI Pro**) gives approximately the following runtime hours across Colab's Standard (Low Memory) and High-RAM options:
 
-| Accelerator | VRAM / HBM | System RAM & CPU | Approx. Burn Rate | Total Hours for 200 Units | Plan Access on Google AI Pro |
-| --- | --- | --- | --- | --- | --- |
-| **Default CPU** | None | 12 GiB RAM, 2 cores | ~0.08 units/hr | **~2,500 hrs** | Included |
-| **NVIDIA T4** | 16 GB (15 GB usable) | 12.7 GiB RAM (51 GiB High-RAM) | ~1.1 – 1.3 units/hr | **~155 – 185 hrs** | Included |
-| **NVIDIA L4** | 24 GB | 53 GiB RAM, 12 cores | ~1.5 – 2.0 units/hr | **~100 – 130 hrs** | Included |
-| **TPU v5e-1** | 16 GB HBM | High-RAM | ~2.9 – 3.0 units/hr | **~66 – 69 hrs** | Included |
-| **TPU v6e-1** | 32 GB HBM | High-RAM | ~4.1 units/hr | **~49 hrs** | Included |
-| **NVIDIA A100 (40 GB)** | 40 GB | 83.5 GiB RAM | ~5.3 – 5.4 units/hr | **~37 hrs** | Included |
-| **NVIDIA A100 (80 GB)** | 80 GB | 83.5 GiB RAM (High-RAM) | ~6.8 – 7.5 units/hr | **~26 – 29 hrs** | Included |
-| **NVIDIA G4 (RTX PRO 6000)** | 96 GB | 176 GiB RAM, 48 cores | ~8.7 – 10.1 units/hr | **~20 – 23 hrs** | **Pro+ / Ultra only** *(restricted since Aug 2026)* |
-| **NVIDIA H100** | 80 GB | 167 GiB RAM | ~18.0 units/hr | **~11 hrs** | **Pro+ / Ultra only** *(restricted since Aug 2026)* |
+### Included on Google AI Pro
+
+| Runtime Option | Memory Tier | CLI Flags | VRAM / HBM | System RAM & CPU | Approx. Burn Rate | Total Hours for 200 Units |
+| --- | --- | --- | --- | --- | --- | --- |
+| **CPU — Standard** *(default)* | Standard (Low) | *(none)* | None | 12 GiB RAM, 2 cores | ~0.08 units/hr | **~2,500 hrs** |
+| **CPU — High-RAM** | High-RAM | `--high-mem` | None | ~51 GiB RAM, 8 cores | ~0.14 units/hr | **~1,400 hrs** |
+| **NVIDIA T4 — Standard** | Standard (Low) | `--gpu T4` | 16 GB (15 GB usable) | 12.7 GiB RAM | ~1.1 units/hr | **~180 hrs** |
+| **NVIDIA T4 — High-RAM** | High-RAM | `--gpu T4 --high-mem` | 16 GB (15 GB usable) | 51 GiB RAM | ~1.3 units/hr | **~155 hrs** |
+| **NVIDIA L4** | High-RAM *(single shape)* | `--gpu L4` | 24 GB | 53 GiB RAM, 12 cores | ~1.5 – 2.0 units/hr | **~100 – 130 hrs** |
+| **NVIDIA A100 (40 GB)** | Standard | `--gpu A100` | 40 GB | 83.5 GiB RAM | ~5.3 – 5.4 units/hr | **~37 hrs** |
+| **NVIDIA A100 (80 GB)** | High-RAM | `--gpu A100 --high-mem` | 80 GB | 83.5 GiB RAM (High-RAM) | ~6.8 – 7.5 units/hr | **~26 – 29 hrs** |
+| **TPU v5e-1** | High-RAM *(single shape)* | `--tpu V5E1` | 16 GB HBM | High-RAM | ~2.9 – 3.0 units/hr | **~66 – 69 hrs** |
+| **TPU v6e-1** | High-RAM *(single shape)* | `--tpu V6E1` | 32 GB HBM | High-RAM | ~4.1 units/hr | **~49 hrs** |
+
+### Pro+ / Ultra Only *(restricted since Aug 2026)*
+
+| Runtime Option | Memory Tier | CLI Flags | VRAM / HBM | System RAM & CPU | Approx. Burn Rate | Total Hours for 200 Units |
+| --- | --- | --- | --- | --- | --- | --- |
+| **NVIDIA G4 (RTX PRO 6000)** | High-RAM *(no low-RAM shape)* | `--gpu G4` *(optional `--high-mem`)* | 96 GB | 176 GiB RAM, 48 cores | ~8.7 – 10.1 units/hr | **~20 – 23 hrs** |
+| **NVIDIA H100** | High-RAM *(no low-RAM shape)* | `--gpu H100` *(optional `--high-mem`)* | 80 GB | 167 GiB RAM | ~18.0 units/hr | **~11 hrs** |
+
+> **Keeping the list fresh:** Run `colab new --help` anytime (instant, local) to confirm the exact `--gpu`, `--tpu`, and `--high-mem` flags supported by your installed `google-colab-cli`, and `colab update` to check for newer CLI releases. Note that `google-colab-cli` has no server-side catalog or pricing endpoint, so VRAM/RAM specs, burn rates, and plan restrictions above are reference estimates (verify live consumption via `colab usage`).
 
 ---
 
