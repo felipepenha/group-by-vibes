@@ -12,7 +12,7 @@ license: MIT (see LICENSE)
 compatibility: Requires macOS or Linux, network access to Google Colab, and google-colab-cli (or uv/uvx); optional helper requires Python 3.11+.
 metadata:
   author: felipepenha
-  version: "1.3.0"
+  version: "1.4.0"
   repository: https://github.com/felipepenha/agents
 ---
 
@@ -229,6 +229,7 @@ echo 'import torch; print(torch.cuda.is_available())' | colab exec -s <name>
 # Environment variables, no idle-output timeout, and plot capture
 colab exec -s <name> -f <train.py> --env WANDB_MODE=disabled --timeout 0 --output-image <plot.png>
 ```
+> For any batch, training, inference, or long-running job, **automatically** launch the live `% complete` monitor in [Section 5](#5-batch-job-monitoring--complete) right away—do not wait for the user to ask.
 
 ### Shell Commands
 - One-shot shell command via SSH (preferred when local SSH key is configured):
@@ -271,7 +272,7 @@ colab run --gpu T4 -s debug --keep <train.py>   # Keep VM alive afterward
 
 ## 5. Batch Job Monitoring (% Complete)
 
-Whenever a **batch or long-running job** is sent to Colab (e.g., training epochs, batch inference, dataset processing, parameter sweeps, or multi-cell notebooks), keep a **live monitor** running showing **percentage complete, elapsed time, and ETA** until the job finishes or fails.
+**Mandatory automatic monitor:** Whenever you send a **batch or long-running job** to Colab (e.g., training epochs, batch inference, prompt evaluation, dataset processing, parameter sweeps, or multi-cell notebooks), you **MUST automatically start the `% complete` status monitor immediately upon launch**—**never** wait for the user to ask `"status monitor"` or `"show percent complete"`.
 
 ### 1. Launch with Live Streaming Monitor (`colab_helper.py monitor`)
 - Always pass **`--timeout 0`** (the default 30 s idle-output timeout aborts silent setup/checkpoint phases) and **`--env PYTHONUNBUFFERED=1`** (or `python -u` when launching via `!python ...`) so progress flushes live instead of buffering until exit.
@@ -282,35 +283,50 @@ Whenever a **batch or long-running job** is sent to Colab (e.g., training epochs
   colab exec -s <name> -f <batch_job.py> --timeout 0 --env PYTHONUNBUFFERED=1 2>&1 \
     | python3 -B <skill_dir>/scripts/colab_helper.py monitor - \
         --label "<name> · <hardware>" \
+        --total <N> \
         --log "$TMP_LOG"
   ```
-  *(For ephemeral `.py` batch jobs, replace `colab exec ...` with `colab run <resource flags> --timeout 0 --env PYTHONUNBUFFERED=1 <batch_job.py> 2>&1`.)*
-- **What `monitor` does continuously in real time (zero LLM turns per tick):**
-  - Streams incremental chunks (including `\r` `tqdm` updates) with ~1 s refresh, auto-calculating **elapsed time** and **ETA** from live progress:
+  *(Omit `--total <N>` only if total items/epochs/steps are genuinely unknown; pass `--structured-only` when your script emits `[PROGRESS]` lines; for ephemeral `.py` batch jobs, replace `colab exec ...` with `colab run <resource flags> --timeout 0 --env PYTHONUNBUFFERED=1 <batch_job.py> 2>&1`.)*
+- **Preventing false `100.0%` during warmup:**
+  - `colab_helper.py` automatically filters common setup/warmup bars (`Downloading`, `Fetching`, `Loading safetensors`, `Loading checkpoint shards`, `Capturing CUDA graphs`, `torch.compile`) into `Stage: ...` instead of advancing batch `%`.
+  - Passing **`--total <N>`** starts the bar cleanly at **`0.0% (0/<N>)`** during model loading/compilation and ignores any library progress bar whose denominator does not match `<N>` (e.g., `3/3` safetensors shards or `35/35` CUDA graphs).
+- **What `monitor` does continuously in real time:**
+  - Streams incremental chunks (including `\r` `tqdm` updates) at ~1 s refresh, auto-calculating **elapsed time**, **ETA**, and **`Stage:`**:
     ```text
-    [train-a100 · A100] [████████████░░░░░░░░] 60.0% (120/200) | Elapsed: 04m 12s | ETA: ~02m 48s
+    [colab-a100-hm · NVIDIA A100-SXM4-80GB] [████████████░░░░░░░░] 60.0% (300/500) | Elapsed: 04m 12s | ETA: ~02m 48s
     ```
-  - Auto-adapts to the output stream: updates an in-place bar in a TTY, or emits clean newline-terminated updates on percentage change / `--heartbeat` (default 15 s) in non-TTY agent task panes.
+  - Auto-adapts to the output stream: updates an in-place bar in a TTY, or emits clean newline-terminated updates on percentage/stage change or every `--heartbeat` (default `10 s`) in non-TTY agent task panes.
   - Exits immediately with a final `Done` line when `colab` finishes (EOF).
-- **Attaching to an existing log file:** If a job is already logging to `$TMP_LOG`, run `python3 -B <skill_dir>/scripts/colab_helper.py monitor "$TMP_LOG" --label "<name> · <hardware>" --stop-at-100` (or pass `--done-file <path>`), or grab a one-shot snapshot with `colab_helper.py progress "$TMP_LOG" --json`.
+- **Attaching to an existing log file:** If a job is already logging to `$TMP_LOG`, run `python3 -B <skill_dir>/scripts/colab_helper.py monitor "$TMP_LOG" --label "<name> · <hardware>" --total <N> --stop-at-100` (or pass `--done-file <path>`), or grab a one-shot snapshot with `colab_helper.py progress "$TMP_LOG" --total <N> --json`.
 
 ### 2. Progress Reporting & Parsing
 - **When writing or wrapping a batch script** that does not already report progress, emit flushed structured lines (throttled sensibly—e.g., every N items or every few seconds—to avoid flooding logs):
   ```python
-  print(f"[PROGRESS] {done / total * 100:.1f}% ({done}/{total})", flush=True)
+  print(f"[PROGRESS] {done / total * 100:.1f}% ({done}/{total}) | stage=decoding", flush=True)
   ```
-- **Native formats parsed automatically** by `monitor` and `progress`: structured `[PROGRESS]`, `tqdm` bars (with `\r` / ANSI codes), `Epoch X/Y`, `Step X/Y`, `Batch X/Y`, bracketed `(done/total)` / `[done/total]`, and generic `NN%` lines.
-- If total work is genuinely unknown (e.g., open-ended stream or early-stopping without a fixed step count), the monitor displays `N/A` alongside live elapsed time rather than fabricating an estimate.
+- **Native formats parsed automatically** by `monitor` and `progress`: structured `[PROGRESS]`, `tqdm` bars (with `\r` / ANSI codes), `Epoch X/Y`, `Step X/Y`, `Batch X/Y`, bracketed `(done/total)` / `[done/total]`, and generic `NN%` lines (excluding warmup/download bars).
+- If total work is genuinely unknown (e.g., open-ended stream or early-stopping without a fixed step count), the monitor displays `N/A` alongside live elapsed time and `Stage:` rather than fabricating an estimate.
 
-### 3. Agent Coordination (Non-Blocking)
-- Launch the piped monitor command **asynchronously in the background** so the live `%` progress stream stays visible in the running task pane while the agent remains responsive.
-- **Let the live monitor do the continuous refreshing:** Rely on the host's background-task completion notification (plus optional `NotificationTimeoutSeconds` or sparse milestone updates to `update_focus` if the job runs for many minutes)—**never** spin in a blocking shell `sleep` loop or burn agent turns polling every few seconds.
-- **Do not poll with a second `colab exec`:** While a batch job runs, the remote Jupyter kernel is busy and any extra `colab exec` queues behind it. Inspect the live monitor task output or `$TMP_LOG` instead (or, if a process was intentionally detached on the VM, inspect via `colab ssh -s <name> -- tail -n 20 <remote_log>`).
+### 3. Automatic Chat Status Monitor (Every 10 s, Non-Blocking)
+Do **not** launch a batch job and go silent waiting for completion—automatically keep a live `% complete` monitor visible in chat from launch until `100.0%` (or failure):
+
+1. **Launch asynchronously** (background shell task) using the piped `colab_helper.py monitor -` command above, and capture the background task ID.
+2. **Immediately post the initial `% complete` status monitor block** (starting at `0.0%`—**always include the `[░░░░...]` bar and `%` even during model loading or `torch.compile` warmup**):
+   ```text
+   Colab Batch Monitor (`<name>` · `<hardware>`)
+   [░░░░░░░░░░░░░░░░░░░░] 0.0% (0/500) | Elapsed: 00m 00s | ETA: -- | Stage: starting | Status: running
+   ```
+3. **Immediately arm a non-blocking `10 s` monitor timer** (default **10 seconds**, unless the user requests another cadence):
+   - Use the host's native timer tool (e.g., `schedule` with `DurationSeconds=10` and `TimerCondition=<background_task_id>` so the timer cancels automatically if the job finishes early). **Never** spin in a blocking shell `sleep` loop.
+4. **On every 10 s wakeup while the job is still running:**
+   - Read the latest monitor output from the background task (or run `python3 -B <skill_dir>/scripts/colab_helper.py progress "$TMP_LOG" --total <N> --json`). **Never** poll with a second `colab exec` (it queues behind the busy Jupyter kernel; for detached VM processes, inspect via `colab ssh -s <name> -- tail -n 20 <remote_log>`).
+   - Update `update_focus` (e.g., `"Colab batch monitor: 24.0% (120/500)"`).
+   - Post the refreshed `% complete` monitor block (always keeping the progress bar, `%`, `(done/total)`, elapsed time, ETA, and current stage/status), then re-arm the `10 s` timer with `TimerCondition=<background_task_id>`.
 
 ### 4. Completion, Failure & Cleanup
-- As soon as the background monitor command exits (`100%` or error):
-  1. Cancel any active milestone timer immediately.
+- As soon as the background monitor command exits (`100.0%` or error):
+  1. Cancel any active monitor timer immediately (if not already cancelled by `TimerCondition`).
   2. If the job failed (non-zero exit via `pipefail`), read the tail of `$TMP_LOG` to surface the exact error/traceback.
-  3. Report the final `100.0%` summary (or failure status), total elapsed time, produced artifacts, and updated `colab usage` balance.
+  3. Post the final `100.0%` monitor summary (or failure status), total elapsed time, produced artifacts, and updated `colab usage` balance.
   4. Remove the temporary local log file (`rm "$TMP_LOG"`).
   5. For **ephemeral** jobs, ensure `colab stop -s <name>` runs (if using a managed session); for **persistent** sessions, remind or confirm with the user whether to stop the VM so idle compute units are not burned.

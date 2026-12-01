@@ -46,6 +46,17 @@ _LABELED_FRACTION_RE = re.compile(
     r"|[\[(]\s*(?P<done_b>\d+)\s*/\s*(?P<total_b>\d+)\s*[\])])",
     re.IGNORECASE,
 )
+_STAGE_KV_RE = re.compile(r"\bstage\s*=\s*([^|\n\r]+)", re.IGNORECASE)
+_WARMUP_LINE_RE = re.compile(
+    r"\b(?:"
+    r"download(?:ing|ed)?|fetching(?:\s+\d+\s+files)?|"
+    r"loading\s+(?:safetensors|checkpoint\s+shards|model\s+weights|weights)|"
+    r"capturing\s+cuda\s+graphs?|torch\.compile|inductor\s+compil\w*|compil(?:ing|ation)|"
+    r"warming\s+up|warmup|generating\s+\w+\s+split|"
+    r"collecting\s+|installing\s+|unpacking\s+|resolving\s+"
+    r")\b",
+    re.IGNORECASE,
+)
 
 
 class ColabCLINotFoundError(RuntimeError):
@@ -511,18 +522,81 @@ def format_progress_bar(percent: float | None, width: int = 20) -> str:
     return f"[{'█' * filled}{'░' * (width - filled)}]"
 
 
-def parse_progress_text(text: str, width: int = 20) -> dict[str, Any]:
+def _extract_stage_label(line: str) -> str | None:
+    """Extract a concise stage label from a structured `stage=...` field or warmup line."""
+    kv = _STAGE_KV_RE.search(line)
+    if kv:
+        val = kv.group(1).strip()
+        return val[:80] if val else None
+    if _WARMUP_LINE_RE.search(line):
+        # Strip trailing tqdm bar/percentage noise to keep the stage concise.
+        head = re.split(r":\s*\d+(?:\.\d+)?%\s*(?:Completed\s*)?\|", line, maxsplit=1)[0]
+        head = re.sub(r"\s+", " ", head).strip(" -|:")
+        if head:
+            return head[:80]
+    return None
+
+
+def _empty_snapshot(
+    *,
+    width: int = 20,
+    expected_total: int | None = None,
+    stage: str | None = None,
+    line: str | None = None,
+) -> dict[str, Any]:
+    if expected_total is not None and expected_total > 0:
+        return {
+            "found": False,
+            "percent": 0.0,
+            "completed": 0,
+            "total": expected_total,
+            "bar": format_progress_bar(0.0, width=width),
+            "source": None,
+            "stage": stage,
+            "line": line,
+        }
+    return {
+        "found": False,
+        "percent": None,
+        "completed": None,
+        "total": None,
+        "bar": format_progress_bar(None, width=width),
+        "source": None,
+        "stage": stage,
+        "line": line,
+    }
+
+
+def parse_progress_text(
+    text: str,
+    width: int = 20,
+    *,
+    expected_total: int | None = None,
+    structured_only: bool = False,
+) -> dict[str, Any]:
     """Extract the latest batch job progress snapshot from streamed log text.
 
     Recognizes (in priority order per line, scanning from newest to oldest):
-    1. Structured `[PROGRESS] 42.5% (85/200) ...` lines
+    1. Structured `[PROGRESS] 42.5% (85/200) [| stage=...]` lines
     2. `tqdm` progress bars (`42%|████| 85/200 [...]`)
     3. Labeled counters or bracketed ratios (`Epoch 3/10`, `Step 45/100`, `(85/200)`)
     4. Generic percentages (`65%`, `65.5%`)
+
+    Warmup/setup bars (e.g. model downloads, safetensors shard loading, CUDA
+    graph capture, `torch.compile`) are recorded as `stage` instead of spoofing
+    batch completion percentage. When `expected_total` is set, non-structured
+    bars whose denominator does not match `expected_total` are also ignored.
     """
     cleaned = _ANSI_ESCAPE_RE.sub("", text)
     # Split on both newlines and carriage returns so overwritten tqdm lines are preserved.
     segments = [seg.strip() for seg in re.split(r"[\r\n]+", cleaned) if seg.strip()]
+
+    latest_stage: str | None = None
+    for seg in reversed(segments):
+        st = _extract_stage_label(seg)
+        if st:
+            latest_stage = st
+            break
 
     for line in reversed(segments):
         m = _STRUCTURED_PROGRESS_RE.search(line)
@@ -537,13 +611,23 @@ def parse_progress_text(text: str, width: int = 20) -> dict[str, Any]:
                 "total": total,
                 "bar": format_progress_bar(pct, width=width),
                 "source": "structured",
+                "stage": _extract_stage_label(line) or latest_stage,
                 "line": line,
             }
+
+        if structured_only:
+            continue
+
+        # Never let library download/loading/compile warmup bars spoof batch %.
+        if _WARMUP_LINE_RE.search(line):
+            continue
 
         m = _TQDM_PROGRESS_RE.search(line)
         if m:
             done = int(m.group("done"))
             total = int(m.group("total"))
+            if expected_total is not None and total != expected_total:
+                continue
             pct = (done / total * 100.0) if total > 0 else float(m.group("pct"))
             pct = max(0.0, min(100.0, pct))
             return {
@@ -553,6 +637,7 @@ def parse_progress_text(text: str, width: int = 20) -> dict[str, Any]:
                 "total": total,
                 "bar": format_progress_bar(pct, width=width),
                 "source": "tqdm",
+                "stage": _extract_stage_label(line) or latest_stage,
                 "line": line,
             }
 
@@ -565,6 +650,8 @@ def parse_progress_text(text: str, width: int = 20) -> dict[str, Any]:
             done = int(done_str)
             total = int(total_str)
             if total > 0 and done <= total:
+                if expected_total is not None and total != expected_total:
+                    continue
                 pct = float(pct_matches[-1].group("pct")) if pct_matches else (done / total * 100.0)
                 pct = max(0.0, min(100.0, pct))
                 return {
@@ -574,10 +661,11 @@ def parse_progress_text(text: str, width: int = 20) -> dict[str, Any]:
                     "total": total,
                     "bar": format_progress_bar(pct, width=width),
                     "source": "counter",
+                    "stage": _extract_stage_label(line) or latest_stage,
                     "line": line,
                 }
 
-        if pct_matches:
+        if pct_matches and expected_total is None:
             pct = max(0.0, min(100.0, float(pct_matches[-1].group("pct"))))
             return {
                 "found": True,
@@ -586,18 +674,16 @@ def parse_progress_text(text: str, width: int = 20) -> dict[str, Any]:
                 "total": None,
                 "bar": format_progress_bar(pct, width=width),
                 "source": "percent",
+                "stage": _extract_stage_label(line) or latest_stage,
                 "line": line,
             }
 
-    return {
-        "found": False,
-        "percent": None,
-        "completed": None,
-        "total": None,
-        "bar": format_progress_bar(None, width=width),
-        "source": None,
-        "line": segments[-1] if segments else None,
-    }
+    return _empty_snapshot(
+        width=width,
+        expected_total=expected_total,
+        stage=latest_stage,
+        line=segments[-1] if segments else None,
+    )
 
 
 def format_progress_summary(snapshot: dict[str, Any]) -> str:
@@ -606,11 +692,16 @@ def format_progress_summary(snapshot: dict[str, Any]) -> str:
     pct = snapshot["percent"]
     done = snapshot["completed"]
     total = snapshot["total"]
+    stage = snapshot.get("stage")
     if pct is None:
-        return f"{bar} N/A (waiting for progress output)"
-    if done is not None and total is not None:
-        return f"{bar} {pct:.1f}% ({done}/{total})"
-    return f"{bar} {pct:.1f}%"
+        base = f"{bar} N/A (waiting for progress output)"
+    elif done is not None and total is not None:
+        base = f"{bar} {pct:.1f}% ({done}/{total})"
+    else:
+        base = f"{bar} {pct:.1f}%"
+    if stage and (pct is None or pct < 100.0):
+        return f"{base} | Stage: {stage}"
+    return base
 
 
 def format_duration(seconds: float) -> str:
@@ -641,9 +732,19 @@ def format_live_monitor_line(
     label: str | None = None,
     done: bool = False,
 ) -> str:
-    """Render a complete live monitor line with bar, %, elapsed time, and ETA."""
-    summary = format_progress_summary(snapshot)
-    eta = estimate_eta_seconds(snapshot["percent"], elapsed)
+    """Render a complete live monitor line with bar, %, elapsed time, ETA, and stage."""
+    bar = snapshot["bar"]
+    pct = snapshot["percent"]
+    completed = snapshot["completed"]
+    total = snapshot["total"]
+    if pct is None:
+        core = f"{bar} N/A (waiting for progress output)"
+    elif completed is not None and total is not None:
+        core = f"{bar} {pct:.1f}% ({completed}/{total})"
+    else:
+        core = f"{bar} {pct:.1f}%"
+
+    eta = estimate_eta_seconds(pct, elapsed)
     if eta is None:
         eta_str = "--"
     elif eta == 0.0:
@@ -652,8 +753,10 @@ def format_live_monitor_line(
         eta_str = f"~{format_duration(eta)}"
 
     prefix = f"[{label}] " if label else ""
+    stage = snapshot.get("stage")
+    stage_part = f" | Stage: {stage}" if (stage and not done) else ""
     suffix = " | Done" if done else ""
-    return f"{prefix}{summary} | Elapsed: {format_duration(elapsed)} | ETA: {eta_str}{suffix}"
+    return f"{prefix}{core} | Elapsed: {format_duration(elapsed)} | ETA: {eta_str}{stage_part}{suffix}"
 
 
 def _resolve_render_mode(mode: str, out: TextIO) -> str:
@@ -692,7 +795,12 @@ class _LiveRenderer:
     def emit(self, snapshot: dict[str, Any], *, force: bool = False, done: bool = False) -> bool:
         now = self.clock()
         elapsed = max(0.0, now - self.start_time)
-        key = (snapshot["percent"], snapshot["completed"], snapshot["total"])
+        key = (
+            snapshot["percent"],
+            snapshot["completed"],
+            snapshot["total"],
+            snapshot.get("stage"),
+        )
 
         if not force and not done and self._last_emit_time is not None:
             dt = now - self._last_emit_time
@@ -734,12 +842,26 @@ def _update_snapshot_from_segments(
     current: dict[str, Any],
     segments: list[str],
     width: int,
+    *,
+    expected_total: int | None = None,
+    structured_only: bool = False,
 ) -> dict[str, Any]:
     if not segments:
         return current
-    parsed = parse_progress_text("\n".join(segments), width=width)
+    parsed = parse_progress_text(
+        "\n".join(segments),
+        width=width,
+        expected_total=expected_total,
+        structured_only=structured_only,
+    )
     if parsed["found"]:
+        if parsed.get("stage") is None and current.get("stage") is not None:
+            parsed["stage"] = current["stage"]
         return parsed
+    if parsed.get("stage") is not None and parsed["stage"] != current.get("stage"):
+        updated = dict(current)
+        updated["stage"] = parsed["stage"]
+        return updated
     return current
 
 
@@ -751,8 +873,10 @@ def monitor_stream(
     label: str | None = None,
     log_path: Path | None = None,
     interval: float = 1.0,
-    heartbeat: float = 15.0,
+    heartbeat: float = 10.0,
     mode: str = "auto",
+    expected_total: int | None = None,
+    structured_only: bool = False,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
     """Continuously monitor live progress from a piped text stream until EOF."""
@@ -765,7 +889,7 @@ def monitor_stream(
         heartbeat=heartbeat,
         clock=clock,
     )
-    snapshot = parse_progress_text("", width=width)
+    snapshot = _empty_snapshot(width=width, expected_total=expected_total)
     pending = ""
 
     log_file: TextIO | None = None
@@ -798,7 +922,13 @@ def monitor_stream(
                     log_file.write(chunk)
                     log_file.flush()
                 segments, pending = _extract_completed_segments(pending + chunk)
-                snapshot = _update_snapshot_from_segments(snapshot, segments, width)
+                snapshot = _update_snapshot_from_segments(
+                    snapshot,
+                    segments,
+                    width,
+                    expected_total=expected_total,
+                    structured_only=structured_only,
+                )
                 renderer.emit(snapshot)
             tail = decoder.decode(b"", final=True)
             if tail:
@@ -815,7 +945,13 @@ def monitor_stream(
                     log_file.write(chunk)
                     log_file.flush()
                 segments, pending = _extract_completed_segments(pending + chunk)
-                snapshot = _update_snapshot_from_segments(snapshot, segments, width)
+                snapshot = _update_snapshot_from_segments(
+                    snapshot,
+                    segments,
+                    width,
+                    expected_total=expected_total,
+                    structured_only=structured_only,
+                )
                 renderer.emit(snapshot)
     except KeyboardInterrupt:
         pass
@@ -824,7 +960,13 @@ def monitor_stream(
             log_file.close()
 
     if pending.strip():
-        snapshot = _update_snapshot_from_segments(snapshot, [pending.strip()], width)
+        snapshot = _update_snapshot_from_segments(
+            snapshot,
+            [pending.strip()],
+            width,
+            expected_total=expected_total,
+            structured_only=structured_only,
+        )
     renderer.emit(snapshot, force=True, done=True)
     return snapshot
 
@@ -836,8 +978,10 @@ def monitor_log_file(
     width: int = 20,
     label: str | None = None,
     interval: float = 1.0,
-    heartbeat: float = 15.0,
+    heartbeat: float = 10.0,
     mode: str = "auto",
+    expected_total: int | None = None,
+    structured_only: bool = False,
     done_file: Path | None = None,
     stop_at_100: bool = False,
     max_seconds: float | None = None,
@@ -854,7 +998,7 @@ def monitor_log_file(
         heartbeat=heartbeat,
         clock=clock,
     )
-    snapshot = parse_progress_text("", width=width)
+    snapshot = _empty_snapshot(width=width, expected_total=expected_total)
     offset = 0
     pending = ""
 
@@ -875,15 +1019,32 @@ def monitor_log_file(
         if not chunk:
             return
         segments, pending = _extract_completed_segments(pending + chunk)
-        snapshot = _update_snapshot_from_segments(snapshot, segments, width)
+        snapshot = _update_snapshot_from_segments(
+            snapshot,
+            segments,
+            width,
+            expected_total=expected_total,
+            structured_only=structured_only,
+        )
         if pending.strip():
             # Also inspect an un-terminated trailing line (e.g., partial tqdm output).
-            snapshot = _update_snapshot_from_segments(snapshot, [pending.strip()], width)
+            snapshot = _update_snapshot_from_segments(
+                snapshot,
+                [pending.strip()],
+                width,
+                expected_total=expected_total,
+                structured_only=structured_only,
+            )
 
     try:
         while True:
             _poll_once()
-            if stop_at_100 and snapshot["percent"] is not None and snapshot["percent"] >= 100.0:
+            if (
+                stop_at_100
+                and snapshot["found"]
+                and snapshot["percent"] is not None
+                and snapshot["percent"] >= 100.0
+            ):
                 break
             if done_file is not None and done_file.exists():
                 _poll_once()
@@ -921,6 +1082,17 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p_progress.add_argument("log_file", type=str)
     p_progress.add_argument("--width", type=int, default=20)
+    p_progress.add_argument(
+        "--total",
+        type=int,
+        default=None,
+        help="Expected batch total (starts at 0/N during warmup and ignores mismatched bars)",
+    )
+    p_progress.add_argument(
+        "--structured-only",
+        action="store_true",
+        help="Only accept explicit [PROGRESS] lines for percentage updates",
+    )
     p_progress.add_argument("--json", action="store_true", dest="as_json")
 
     p_monitor = sub.add_parser(
@@ -931,11 +1103,22 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p_monitor.add_argument("--label", type=str, default=None, help="Optional monitor label (e.g. session · GPU)")
     p_monitor.add_argument("--log", type=Path, default=None, help="Mirror raw stdin output to this log file")
     p_monitor.add_argument("--width", type=int, default=20)
+    p_monitor.add_argument(
+        "--total",
+        type=int,
+        default=None,
+        help="Expected batch total (starts at 0/N during warmup and ignores mismatched bars)",
+    )
+    p_monitor.add_argument(
+        "--structured-only",
+        action="store_true",
+        help="Only accept explicit [PROGRESS] lines for percentage updates",
+    )
     p_monitor.add_argument("--interval", type=float, default=1.0, help="Refresh/poll interval in seconds")
     p_monitor.add_argument(
         "--heartbeat",
         type=float,
-        default=15.0,
+        default=10.0,
         help="Heartbeat interval in seconds when progress is unchanged in non-TTY line mode",
     )
     p_monitor.add_argument(
@@ -1018,7 +1201,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Log file not found: {log_path}", file=sys.stderr)
                 return 1
             raw_text = log_path.read_text(encoding="utf-8", errors="replace")
-        snapshot = parse_progress_text(raw_text, width=max(4, args.width))
+        snapshot = parse_progress_text(
+            raw_text,
+            width=max(4, args.width),
+            expected_total=args.total,
+            structured_only=args.structured_only,
+        )
         if args.as_json:
             print(json.dumps(snapshot, indent=2))
         else:
@@ -1037,6 +1225,8 @@ def main(argv: list[str] | None = None) -> int:
                 interval=args.interval,
                 heartbeat=args.heartbeat,
                 mode=args.mode,
+                expected_total=args.total,
+                structured_only=args.structured_only,
             )
         else:
             monitor_log_file(
@@ -1047,6 +1237,8 @@ def main(argv: list[str] | None = None) -> int:
                 interval=args.interval,
                 heartbeat=args.heartbeat,
                 mode=args.mode,
+                expected_total=args.total,
+                structured_only=args.structured_only,
                 done_file=args.done_file,
                 stop_at_100=args.stop_at_100,
                 max_seconds=args.max_seconds,

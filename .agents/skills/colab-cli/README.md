@@ -104,7 +104,7 @@ When you're done, ask:
 | Run a configured project | *"Run `.agents/skills/colab-cli/example/` on Colab."* |
 | Provision a new runtime | *"Start a new Colab session for training."* *(agent asks for hardware)* |
 | Run a specific script | *"Run `train.py` on my existing Colab session."* |
-| Run & monitor a batch job | *"Run `batch_infer.py` on Colab and monitor progress until 100%."* *(streams a real-time `%`, elapsed time, and ETA monitor via `colab_helper.py monitor`)* |
+| Run & monitor a batch job | *"Run `batch_infer.py` on Colab."* *(automatically starts a 10 s `% complete` status monitor from `0.0%` to `100.0%` via `colab_helper.py monitor`, filtering warmup/download bars)* |
 | Install dependencies | *"Install dependencies from `pyproject.toml` on my Colab session."* |
 | Transfer files | *"Download `/content/app/model.pt` from Colab to `./artifacts/`."* |
 | Open session in browser | *"Give me the browser URL for my active Colab session."* |

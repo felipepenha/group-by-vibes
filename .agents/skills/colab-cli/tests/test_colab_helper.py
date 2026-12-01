@@ -604,6 +604,81 @@ class ProgressParsingTests(unittest.TestCase):
             self.assertIn("100.0% (10/10)", stdout_buf.getvalue())
             self.assertIn("| Done", stdout_buf.getvalue())
 
+    def test_warmup_bars_and_expected_total_prevent_false_100_percent(self) -> None:
+        warmup_log = (
+            "Fetching 4 files: 100%|██████████| 4/4 [00:05<00:00]\n"
+            "Loading safetensors checkpoint shards: 100% Completed | 3/3 [00:02<00:00, 1.29it/s]\n"
+            "Capturing CUDA graphs: 100%|██████████| 35/35 [00:08<00:00]\n"
+        )
+        # Without expected_total: warmup bars are ignored for % and tracked as Stage
+        snap_no_total = colab_helper.parse_progress_text(warmup_log, width=10)
+        self.assertFalse(snap_no_total["found"])
+        self.assertIsNone(snap_no_total["percent"])
+        self.assertEqual(snap_no_total["stage"], "Capturing CUDA graphs")
+
+        # With expected_total=500: starts cleanly at 0.0% (0/500) with Stage
+        snap_with_total = colab_helper.parse_progress_text(
+            warmup_log, width=10, expected_total=500
+        )
+        self.assertFalse(snap_with_total["found"])
+        self.assertEqual(snap_with_total["percent"], 0.0)
+        self.assertEqual(snap_with_total["completed"], 0)
+        self.assertEqual(snap_with_total["total"], 500)
+        self.assertEqual(snap_with_total["stage"], "Capturing CUDA graphs")
+        self.assertIn("0.0% (0/500) | Stage: Capturing CUDA graphs", colab_helper.format_progress_summary(snap_with_total))
+
+        # Mismatched non-warmup denominator (e.g., 35/35) is ignored when total=500;
+        # matching 100/500 advances progress cleanly.
+        mixed_log = (
+            warmup_log
+            + "Some helper loop: 100%|██████████| 35/35 [00:01<00:00]\n"
+            + "Processed prompts:  20%|██        | 100/500 [00:40<02:40]\n"
+        )
+        snap_mixed = colab_helper.parse_progress_text(mixed_log, width=10, expected_total=500)
+        self.assertTrue(snap_mixed["found"])
+        self.assertEqual(snap_mixed["percent"], 20.0)
+        self.assertEqual(snap_mixed["completed"], 100)
+        self.assertEqual(snap_mixed["total"], 500)
+
+        # structured_only ignores tqdm entirely and reads [PROGRESS] + stage=
+        snap_struct_none = colab_helper.parse_progress_text(
+            mixed_log, width=10, expected_total=500, structured_only=True
+        )
+        self.assertFalse(snap_struct_none["found"])
+        self.assertEqual(snap_struct_none["percent"], 0.0)
+
+        snap_struct_ok = colab_helper.parse_progress_text(
+            mixed_log + "[PROGRESS] 50.0% (250/500) | stage=decoding\n",
+            width=10,
+            expected_total=500,
+            structured_only=True,
+        )
+        self.assertTrue(snap_struct_ok["found"])
+        self.assertEqual(snap_struct_ok["percent"], 50.0)
+        self.assertEqual(snap_struct_ok["stage"], "decoding")
+
+        # monitor_stream with --total does not falsely report 100% during safetensors load
+        out = io.StringIO()
+        now = [0.0]
+
+        def fake_clock() -> float:
+            now[0] += 5.0
+            return now[0]
+
+        snap_stream = colab_helper.monitor_stream(
+            io.StringIO(warmup_log + "Processed prompts: 10%|█         | 50/500 [00:10<01:30]\n"),
+            out,
+            width=10,
+            label="a100",
+            interval=0.1,
+            mode="lines",
+            expected_total=500,
+            clock=fake_clock,
+        )
+        self.assertEqual(snap_stream["percent"], 10.0)
+        self.assertNotIn("100.0%", out.getvalue())
+        self.assertIn("10.0% (50/500)", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -146,13 +146,17 @@ class SkillDocsTests(unittest.TestCase):
         skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
         for token in (
             "## 5. Batch Job Monitoring (% Complete)",
+            "Mandatory automatic monitor",
             "--timeout 0",
             "PYTHONUNBUFFERED=1",
+            "--total <N>",
+            "--structured-only",
             "[PROGRESS]",
             "colab_helper.py monitor",
             "colab_helper.py progress",
             "set -o pipefail",
-            "Do not poll with a second `colab exec`",
+            "DurationSeconds=10",
+            "poll with a second `colab exec`",
         ):
             self.assertIn(token, skill, f"Missing batch monitoring guidance {token!r} in SKILL.md")
 
