@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-01
+
+### Added
+
+- **Spider 2.0-Lite Multi-Dialect Benchmark Suite (`benchmark/spider2_lite_eval.py`):** Isolated reference benchmark harness across BigQuery, Snowflake, and SQLite (`250` public-gold tasks across `105` databases, plus `--no-gold-only` for all `547` tasks), offline score reports, dialect breakdowns, and official Spider 2.0-Lite comparison analysis in `benchmark/README.md` and `docs/mkdocs/benchmarks.md`.
+- **Expanded 11-Model Evaluations (`benchmark/logs/`):** Full 500-row BIRD Mini-Dev SQLite and 250-row Spider 2.0-Lite evaluations for `Qwen/Qwen3.8-27B (thinking off)`, `thinkingmachines/Inkling-2-Mini (thinking off)`, and `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)`, plus Spider 2.0-Lite evaluations for all 8 existing models.
+- **Model Specifications Table (`benchmark/README.md`):** Parameter counts, active architectures, Hub weight precision, total `.safetensors` sizes (`GB` / `GiB`), and shard counts across all 11 benchmarked models.
+- **Thinking-Off Generation Flag (`--no-enable-thinking`):** Added `--no-enable-thinking` in `benchmark/bird_eval.py` and `benchmark/spider2_lite_eval.py`, supporting both `enable_thinking=False` templates and `reasoning_effort="none"` with `<|message_model|><|content_text|>` answer prefill for Inkling-2-style templates.
+
+### Changed
+
+- **Benchmark & Docs Sync Skills (`.agents/skills/`):** Updated `sync-benchmark` and `sync-docs` for Spider 2.0-Lite cohorts, `(thinking off)` labels, independent BIRD and Spider 2.0-Lite takeaway/official comparison sections, and strict latest version verification; updated `colab-cli` to v1.4.0 and refreshed `README.md` description.
+
+### Fixed
+
+- **Prompt-Opened Reasoning Block Extraction (`src/group_by_vibes/extract.py`):** Strip prompt-opened `</think>` blocks in `extract_fenced_or_last_sql`.
+- **Large Spider 2.0-Lite Schema CSV Parsing (`benchmark/spider2_lite_eval.py`):** Raised `csv.field_size_limit` for large `DDL.csv` cells.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added
@@ -61,12 +79,11 @@ Initial public pre-release of **group-by-vibes** — a standalone, `sqlglot`-onl
 - **Reference Benchmark (`examples/`):** Isolated `birdsql/bird_mini_dev` CLI (`examples/bird_eval.py`) supporting `qwen-3b`, `xiyansql-3b`, and `finer-sql-3b` presets, bundled 5-row fixture, 500-row SQLite Qwen/XiYanSQL logs and score reports, comparative report in `examples/README.md`, and `.agents/skills/sync-examples/`.
 - **CI, Governance & Brand Assets:** GitHub Actions CI (`.github/workflows/ci.yml` running `ruff`, `mypy`, `pytest --cov`, core smoke checks, and package builds across Python 3.10–3.12), `CONTRIBUTING.md`, `.github/CODEOWNERS`, issue/PR templates, and reproducible multi-platform brand assets under `docs/assets/`.
 
-[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.3...v0.2.0
+[0.1.3]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.2...v0.1.3
 [0.1.0]: https://github.com/felipepenha/group-by-vibes/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/felipepenha/group-by-vibes/releases/tag/v0.0.1
 
-[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.3...HEAD
-[0.1.3]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.2...v0.1.3
-
-[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.3...v0.2.0
+[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.0...v0.2.1

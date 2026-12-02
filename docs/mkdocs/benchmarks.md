@@ -20,7 +20,7 @@ See [`benchmark/README.md`](https://github.com/felipepenha/group-by-vibes/blob/m
 
 ## Comparative Summary (SQLite, `n = 500`)
 
-Evaluated with `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.0`, and `sqlglot` `30.33.0`:
+Evaluated with `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.1`, and `sqlglot` `30.33.0`:
 
 | Metric | `Qwen/Qwen3.8-27B (thinking off)` | `thinkingmachines/Inkling-2-Mini (thinking off)` | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-14B` | `seeklhy/OmniSQL-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `griffith-bigdata/FINER-SQL-3B-v2` | `Qwen/Qwen2.5-Coder-3B-Instruct` |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -55,7 +55,7 @@ Every single one of the **`500/500` (`100.0%`)** gold SQLite queries in `bird_mi
 
 ## Spider 2.0-Lite Summary (BigQuery / Snowflake / SQLite)
 
-Evaluated with `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.0`, and `sqlglot` `30.33.0`:
+Evaluated with `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.1`, and `sqlglot` `30.33.0`:
 
 | Metric | `Qwen/Qwen2.5-Coder-32B-Instruct` | `seeklhy/OmniSQL-32B` | `Qwen/Qwen3.8-27B (thinking off)` | `seeklhy/OmniSQL-14B` | `thinkingmachines/Inkling-2-Mini (thinking off)` | `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` | `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` | `Snowflake/Arctic-Text2SQL-R1-7B` | `Qwen/Qwen2.5-Coder-7B-Instruct` | `Qwen/Qwen2.5-Coder-3B-Instruct` | `griffith-bigdata/FINER-SQL-3B-v2` |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
