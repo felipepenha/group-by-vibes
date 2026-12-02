@@ -4,7 +4,11 @@
 
 # group-by-vibes
 
-**`group-by-vibes`** is a standalone, deterministic Python package for **Text2SQL (NL2SQL)** evaluation powered solely by [`sqlglot`](https://github.com/tobymao/sqlglot). It mirrors the [Hugging Face `evaluate`](https://github.com/huggingface/evaluate) interface (`load`, `add`, `add_batch`, `compute`) with explicit **`Metric`** (reference-based) and **`Measurement`** (reference-free) evaluators—without pulling `evaluate`, `datasets`, `pyarrow`, `transformers`, `torch`, `nltk`, or `sqlparse`.
+Text2SQL (NL2SQL) is one of the most relevant agentic tasks in the enterprise, yet general-purpose LLM evaluation libraries rarely address SQL-specific failure modes.
+
+**`group-by-vibes`** is a focused, niche Python package built specifically for deterministic Text2SQL evaluation. It mirrors the [Hugging Face `evaluate`](https://github.com/huggingface/evaluate) interface (`load`, `add`, `add_batch`, `compute`) so teams can adopt it with familiar `Metric` and `Measurement` semantics, while providing specialized Text2SQL metrics and measurements not covered in `evaluate`.
+
+While most Text2SQL evaluation frameworks today require either running full database workloads to measure execution accuracy (which is slow, complex, and not always possible) or rely on LLM-as-a-judge approaches to score generated SQL, `group-by-vibes` follows a different philosophy: it provides deterministic, SQL-native metrics and measurements that are fast, easy to integrate, and require nothing more than `sqlglot`. This allows teams to measure SQL correctness, robustness, and quality without the cost and complexity of full database deployments or additional LLM calls.
 
 !!! tip "Evaluation Scope"
     All evaluators operate statically on SQL Abstract Syntax Trees (ASTs) with **zero live database execution**. They complement—rather than replace—Execution Accuracy (`EX`) during offline benchmarks and out-of-band runtime screening.
