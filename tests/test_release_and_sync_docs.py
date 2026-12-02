@@ -16,8 +16,6 @@ from typing import Any
 
 import pytest
 
-import group_by_vibes
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RELEASE_SCRIPT = REPO_ROOT / ".agents" / "skills" / "release" / "scripts" / "release.py"
 SYNC_DOCS_SCRIPT = REPO_ROOT / ".agents" / "skills" / "sync-docs" / "scripts" / "sync_docs.py"
@@ -125,6 +123,11 @@ def _scaffold_docs_repo(root: Path) -> None:
     shutil.copytree(REPO_ROOT / "docs", root / "docs")
     (root / "benchmark").mkdir(parents=True)
     shutil.copy2(REPO_ROOT / "benchmark" / "README.md", root / "benchmark" / "README.md")
+    (root / ".github" / "workflows").mkdir(parents=True)
+    shutil.copy2(
+        REPO_ROOT / ".github" / "workflows" / "docs.yml",
+        root / ".github" / "workflows" / "docs.yml",
+    )
 
 
 def test_release_parse_version_and_validation() -> None:
@@ -202,6 +205,29 @@ def test_release_bump_notes_verify_and_dist_checks(tmp_path: Path) -> None:
     leak_errors = release_mod.verify_release(tmp_path, target_version="0.2.0", check_dist=True)
     assert any("benchmark/" in err for err in leak_errors)
 
+    # Single-source benchmarks include validates `benchmark/README.md`
+    (tmp_path / "docs" / "mkdocs" / "benchmarks.md").write_text(
+        '--8<-- "benchmark/README.md"\n',
+        encoding="utf-8",
+    )
+    missing_bench = release_mod.verify_release(tmp_path, target_version="0.2.0", check_dist=False)
+    assert any("benchmark/README.md" in err for err in missing_bench)
+
+    (tmp_path / "benchmark" / "README.md").write_text(
+        "* **Extractor & Versions:** `extract_fenced_or_last_sql`, "
+        "`group_by_vibes` `0.1.0`, `sqlglot` `30.33.0`\n",
+        encoding="utf-8",
+    )
+    stale_bench = release_mod.verify_release(tmp_path, target_version="0.2.0", check_dist=False)
+    assert any("benchmark/README.md" in err and "0.2.0" in err for err in stale_bench)
+
+    (tmp_path / "benchmark" / "README.md").write_text(
+        "* **Extractor & Versions:** `extract_fenced_or_last_sql`, "
+        "`group_by_vibes` `0.2.0`, `sqlglot` `30.33.0`\n",
+        encoding="utf-8",
+    )
+    assert release_mod.verify_release(tmp_path, target_version="0.2.0", check_dist=False) == []
+
 
 def test_sync_docs_verify_real_repo() -> None:
     sync_docs_mod = _load_script_module("test_sync_docs_mod", SYNC_DOCS_SCRIPT)
@@ -214,16 +240,12 @@ def test_sync_docs_run_restores_benchmarks_and_is_idempotent(tmp_path: Path) -> 
 
     benchmarks_path = tmp_path / "docs" / "mkdocs" / "benchmarks.md"
     expected_benchmarks = benchmarks_path.read_text(encoding="utf-8")
+    assert expected_benchmarks == sync_docs_mod.CANONICAL_BENCHMARKS_MD
 
-    # Introduce stale version & metric number while keeping prose + admonition intact
-    stale_benchmarks = expected_benchmarks.replace(
-        f"`group_by_vibes` `{group_by_vibes.__version__}`", "`group_by_vibes` `0.0.1`"
-    ).replace(
-        "| **SQL-BLEU** | `0.3703` |",
-        "| **SQL-BLEU** | `0.9999` |",
-    )
-    benchmarks_path.write_text(stale_benchmarks, encoding="utf-8")
-    assert sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues
+    # Replace single-source include with stale manual prose and verify run restores it
+    benchmarks_path.write_text("# Stale Manual Benchmark Copy\n", encoding="utf-8")
+    stale_issues = sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues
+    assert any("docs/mkdocs/benchmarks.md" in item for item in stale_issues)
 
     assert sync_docs_mod.main(["--repo-root", str(tmp_path), "run"]) == 0
     assert benchmarks_path.read_text(encoding="utf-8") == expected_benchmarks
@@ -269,9 +291,7 @@ def test_sync_docs_detects_non_descending_sql_bleu_order(tmp_path: Path) -> None
     _scaffold_docs_repo(tmp_path)
 
     examples_readme_path = tmp_path / "benchmark" / "README.md"
-    benchmarks_path = tmp_path / "docs" / "mkdocs" / "benchmarks.md"
     original_examples = examples_readme_path.read_text(encoding="utf-8")
-    original_benchmarks = benchmarks_path.read_text(encoding="utf-8")
 
     # 1. Left-to-right non-descending SQL-BLEU in Headline Comparison table is flagged
     sql_bleu_row_match = re.search(
@@ -287,15 +307,10 @@ def test_sync_docs_detects_non_descending_sql_bleu_order(tmp_path: Path) -> None
     bad_table_examples = original_examples.replace(orig_prefix, bad_prefix, 1)
     assert bad_table_examples != original_examples
     examples_readme_path.write_text(bad_table_examples, encoding="utf-8")
-    benchmarks_path.write_text(
-        original_benchmarks.replace(orig_prefix, bad_prefix, 1),
-        encoding="utf-8",
-    )
     table_issues = sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues
     assert any("ordered descending by SQL-BLEU" in item for item in table_issues)
 
     # 2. Top-to-bottom non-descending CLI order is flagged
-    benchmarks_path.write_text(original_benchmarks, encoding="utf-8")
     bad_cli_examples = original_examples.replace(
         "--model seeklhy/OmniSQL-14B", "--model TEMP_SWAP_MODEL", 1
     )
@@ -316,7 +331,6 @@ def test_sync_docs_detects_stale_sqlglot_version(tmp_path: Path) -> None:
 
     installed_sqlglot = importlib.metadata.version("sqlglot")
     examples_readme_path = tmp_path / "benchmark" / "README.md"
-    benchmarks_path = tmp_path / "docs" / "mkdocs" / "benchmarks.md"
 
     examples_readme_path.write_text(
         examples_readme_path.read_text(encoding="utf-8").replace(
@@ -324,12 +338,26 @@ def test_sync_docs_detects_stale_sqlglot_version(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    benchmarks_path.write_text(
-        benchmarks_path.read_text(encoding="utf-8").replace(
-            f"`sqlglot` `{installed_sqlglot}`", "`sqlglot` `0.0.1`"
-        ),
+
+    issues = sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues
+    assert any("sqlglot version" in item and "0.0.1" in item for item in issues)
+
+
+def test_sync_docs_requires_snippets_extension_and_workflow_watch(tmp_path: Path) -> None:
+    sync_docs_mod = _load_script_module("test_sync_docs_mod", SYNC_DOCS_SCRIPT)
+    _scaffold_docs_repo(tmp_path)
+
+    mkdocs_path = tmp_path / "mkdocs.yml"
+    mkdocs_path.write_text(
+        mkdocs_path.read_text(encoding="utf-8").replace("pymdownx.snippets", "pymdownx.disabled"),
+        encoding="utf-8",
+    )
+    workflow_path = tmp_path / ".github" / "workflows" / "docs.yml"
+    workflow_path.write_text(
+        workflow_path.read_text(encoding="utf-8").replace('      - "benchmark/README.md"\n', ""),
         encoding="utf-8",
     )
 
     issues = sync_docs_mod.collect_issues(tmp_path, check_snippets=False).issues
-    assert any("sqlglot version" in item and "0.0.1" in item for item in issues)
+    assert any("pymdownx.snippets" in item for item in issues)
+    assert any("benchmark/README.md" in item and "docs.yml" in item for item in issues)

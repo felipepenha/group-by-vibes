@@ -30,6 +30,12 @@ CURATED_HEADLINE_METRICS = (
     "**Valid SQL Rate**",
     "**Wildcard Rate (`SELECT *`)**",
 )
+BENCHMARKS_INCLUDE_LINE = '--8<-- "benchmark/README.md"'
+CANONICAL_BENCHMARKS_MD = (
+    "<!-- Source of truth: benchmark/README.md "
+    "(included at build time via pymdownx.snippets) -->\n"
+    f"{BENCHMARKS_INCLUDE_LINE}\n"
+)
 
 FENCED_BLOCK_RE = re.compile(r"```.*?```", flags=re.DOTALL)
 PYTHON_BLOCK_RE = re.compile(r"```python\n(.*?)\n```", flags=re.DOTALL)
@@ -611,21 +617,24 @@ def collect_issues(repo_root: Path, *, check_snippets: bool = True) -> AuditSumm
                 f"benchmark/README.md: sqlglot version `{parsed_report.sqlglot_version}` != "
                 f"installed `sqlglot` version `{installed_sqlglot}` (run sync-benchmark first)."
             )
-        if parsed_report.version_line not in benchmarks_text:
+        if benchmarks_text != CANONICAL_BENCHMARKS_MD:
             issues.append(
-                "docs/mkdocs/benchmarks.md: version/extractor line out of sync "
-                "with benchmark/README.md."
+                "docs/mkdocs/benchmarks.md: must include `benchmark/README.md` directly via "
+                f"`{BENCHMARKS_INCLUDE_LINE}` (run sync-docs run)."
             )
-        if parsed_report.headline_table not in benchmarks_text:
+        if "pymdownx.snippets" not in mkdocs_text:
             issues.append(
-                "docs/mkdocs/benchmarks.md: Comparative Summary table out of sync "
-                "with benchmark/README.md."
+                "mkdocs.yml: missing `pymdownx.snippets` extension required for "
+                "`docs/mkdocs/benchmarks.md` single-source inclusion."
             )
-        if parsed_report.component_table not in benchmarks_text:
-            issues.append(
-                "docs/mkdocs/benchmarks.md: Component Matching F1 table out of sync "
-                "with benchmark/README.md."
-            )
+        docs_workflow_path = repo_root / ".github" / "workflows" / "docs.yml"
+        if docs_workflow_path.is_file():
+            docs_workflow_text = docs_workflow_path.read_text(encoding="utf-8")
+            if '"benchmark/README.md"' not in docs_workflow_text:
+                issues.append(
+                    ".github/workflows/docs.yml: `paths:` must watch `\"benchmark/README.md\"` "
+                    "so benchmark updates deploy GitHub Pages."
+                )
         issues.extend(_check_sql_bleu_ordering(examples_readme_text, parsed_report))
 
         spider2_report = parse_spider2_report_tables(examples_readme_text)
@@ -639,19 +648,6 @@ def collect_issues(repo_root: Path, *, check_snippets: bool = True) -> AuditSumm
                 issues.append(
                     f"benchmark/README.md (Spider 2.0-Lite): sqlglot version "
                     f"`{spider2_report.sqlglot_version}` != installed `{installed_sqlglot}`."
-                )
-            if spider2_report.headline_table not in benchmarks_text:
-                issues.append(
-                    "docs/mkdocs/benchmarks.md: Spider 2.0-Lite Summary table out of sync "
-                    "with benchmark/README.md."
-                )
-            if (
-                spider2_report.dialect_table is not None
-                and spider2_report.dialect_table not in benchmarks_text
-            ):
-                issues.append(
-                    "docs/mkdocs/benchmarks.md: Spider 2.0-Lite Breakdown by Dialect table "
-                    "out of sync with benchmark/README.md."
                 )
     except ValueError as exc:
         issues.append(str(exc))
@@ -692,106 +688,14 @@ def collect_issues(repo_root: Path, *, check_snippets: bool = True) -> AuditSumm
     )
 
 
-def _replace_markdown_table_after_heading(text: str, heading_prefix: str, new_table: str) -> str:
-    """Replace the first Markdown table following `heading_prefix` while preserving prose."""
-    lines = text.splitlines(keepends=True)
-    found_heading = False
-    start_idx: int | None = None
-    end_idx: int | None = None
-
-    for idx, line in enumerate(lines):
-        stripped = line.strip()
-        if not found_heading:
-            if stripped.startswith(heading_prefix):
-                found_heading = True
-            continue
-        if start_idx is None:
-            if not stripped:
-                continue
-            if stripped.startswith("|"):
-                start_idx = idx
-            elif stripped.startswith("#"):
-                break
-        else:
-            if stripped.startswith("|"):
-                continue
-            end_idx = idx
-            break
-
-    if start_idx is None:
-        raise ValueError(
-            f"Could not locate table under {heading_prefix!r} in `docs/mkdocs/benchmarks.md`."
-        )
-    if end_idx is None:
-        end_idx = len(lines)
-
-    replacement_lines = [f"{row}\n" for row in new_table.splitlines()]
-    return "".join([*lines[:start_idx], *replacement_lines, *lines[end_idx:]])
-
-
 def sync_benchmarks_and_assets(repo_root: Path) -> list[str]:
     """Synchronize `docs/mkdocs/benchmarks.md` and `docs/mkdocs/assets/` from their sources."""
     changed: list[str] = []
-    examples_readme_path = repo_root / "benchmark" / "README.md"
     benchmarks_path = repo_root / "docs" / "mkdocs" / "benchmarks.md"
+    original = benchmarks_path.read_text(encoding="utf-8") if benchmarks_path.is_file() else ""
 
-    examples_readme_text = examples_readme_path.read_text(encoding="utf-8")
-    parsed = parse_example_report_tables(examples_readme_text)
-    spider2_parsed = parse_spider2_report_tables(examples_readme_text)
-    original = benchmarks_path.read_text(encoding="utf-8")
-
-    updated, ver_subs = re.subn(
-        r"^Evaluated with `[^`]+`, `group_by_vibes` `[^`]+`, and `sqlglot` `[^`]+`:$",
-        parsed.version_line,
-        original,
-        count=1,
-        flags=re.MULTILINE,
-    )
-    if ver_subs != 1:
-        raise ValueError(
-            "Could not locate `Evaluated with ...:` version line in `docs/mkdocs/benchmarks.md`."
-        )
-
-    updated = _replace_markdown_table_after_heading(
-        updated, "## Comparative Summary", parsed.headline_table
-    )
-    updated = _replace_markdown_table_after_heading(
-        updated, "### Component Matching F1", parsed.component_table
-    )
-
-    if spider2_parsed is not None:
-        s2_section_lines = [
-            "## Spider 2.0-Lite Summary (BigQuery / Snowflake / SQLite)",
-            "",
-            spider2_parsed.version_line,
-            "",
-            spider2_parsed.headline_table,
-        ]
-        if spider2_parsed.dialect_table is not None:
-            s2_section_lines.extend(
-                ["", "### Breakdown by Dialect (`spider2-lite`)", "", spider2_parsed.dialect_table]
-            )
-        s2_block = "\n".join(s2_section_lines) + "\n"
-        s2_heading = re.search(
-            r"^## Spider 2\.0-Lite Summary\b", updated, flags=re.MULTILINE
-        )
-        if s2_heading:
-            rest = updated[s2_heading.start() :]
-            next_h2 = re.search(r"^## ", rest[3:], flags=re.MULTILINE)
-            if next_h2:
-                updated = (
-                    updated[: s2_heading.start()]
-                    + s2_block
-                    + "\n"
-                    + rest[3 + next_h2.start() :]
-                )
-            else:
-                updated = updated[: s2_heading.start()] + s2_block
-        else:
-            updated = updated.rstrip() + "\n\n---\n\n" + s2_block
-
-    if updated != original:
-        benchmarks_path.write_text(updated, encoding="utf-8")
+    if original != CANONICAL_BENCHMARKS_MD:
+        benchmarks_path.write_text(CANONICAL_BENCHMARKS_MD, encoding="utf-8")
         changed.append("docs/mkdocs/benchmarks.md")
 
     mkdocs_assets_dir = repo_root / "docs" / "mkdocs" / "assets"

@@ -482,11 +482,21 @@ def verify_release(
                 f"expected {target_version!r}."
             )
 
-    # 6. docs/mkdocs/benchmarks.md
+    # 6. docs/mkdocs/benchmarks.md (or single-source benchmark/README.md include)
     benchmarks_path = repo_root / "docs" / "mkdocs" / "benchmarks.md"
     benchmarks_text = benchmarks_path.read_text(encoding="utf-8")
     expected_token = f"`group_by_vibes` `{target_version}`"
-    if expected_token not in benchmarks_text:
+    if '--8<-- "benchmark/README.md"' in benchmarks_text:
+        benchmark_readme_path = repo_root / "benchmark" / "README.md"
+        if not benchmark_readme_path.is_file():
+            errors.append(
+                "Missing `benchmark/README.md` referenced by `docs/mkdocs/benchmarks.md`."
+            )
+        else:
+            benchmark_readme_text = benchmark_readme_path.read_text(encoding="utf-8")
+            if expected_token not in benchmark_readme_text:
+                errors.append(f"benchmark/README.md: missing {expected_token!r}.")
+    elif expected_token not in benchmarks_text:
         errors.append(f"docs/mkdocs/benchmarks.md: missing {expected_token!r}.")
 
     # 7. Optional dist/ validation
