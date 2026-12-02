@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-01
+
+### Changed
+
+- **Documentation Site Homepage (`docs/mkdocs/index.md`):** Aligned the MkDocs homepage introduction with the three-paragraph `README.md` project overview.
+
 ## [0.2.2] - 2026-12-01
 
 ### Changed
@@ -85,14 +91,11 @@ Initial public pre-release of **group-by-vibes** — a standalone, `sqlglot`-onl
 - **Reference Benchmark (`examples/`):** Isolated `birdsql/bird_mini_dev` CLI (`examples/bird_eval.py`) supporting `qwen-3b`, `xiyansql-3b`, and `finer-sql-3b` presets, bundled 5-row fixture, 500-row SQLite Qwen/XiYanSQL logs and score reports, comparative report in `examples/README.md`, and `.agents/skills/sync-examples/`.
 - **CI, Governance & Brand Assets:** GitHub Actions CI (`.github/workflows/ci.yml` running `ruff`, `mypy`, `pytest --cov`, core smoke checks, and package builds across Python 3.10–3.12), `CONTRIBUTING.md`, `.github/CODEOWNERS`, issue/PR templates, and reproducible multi-platform brand assets under `docs/assets/`.
 
-[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.2...v0.1.3
 [0.1.0]: https://github.com/felipepenha/group-by-vibes/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/felipepenha/group-by-vibes/releases/tag/v0.0.1
-
-[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.1...HEAD
-[0.2.1]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.0...v0.2.1
-
-[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.2...HEAD
-[0.2.2]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.1...v0.2.2

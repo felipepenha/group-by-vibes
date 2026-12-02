@@ -4,7 +4,7 @@
     "dialect": "sqlite",
     "extractor": "extract_fenced_or_last_sql",
     "truncated_count": 3,
-    "group_by_vibes_version": "0.2.2",
+    "group_by_vibes_version": "0.2.3",
     "sqlglot_version": "30.33.0"
   },
   "sql_bleu": {
