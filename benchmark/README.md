@@ -233,7 +233,7 @@ Evaluation on `birdsql/bird_mini_dev` (`sqlite`, `n = 500`): `Qwen/Qwen3.8-27B (
 
 * **Dataset & Split:** `birdsql/bird_mini_dev` (`sqlite`, full `500` rows: `460` challenging, `32` moderate, `8` simple across `11` databases)
 * **Models Compared:** `Qwen/Qwen3.8-27B (thinking off)` vs. `thinkingmachines/Inkling-2-Mini (thinking off)` vs. `Qwen/Qwen2.5-Coder-32B-Instruct` vs. `seeklhy/OmniSQL-14B` vs. `seeklhy/OmniSQL-32B` vs. `Snowflake/Arctic-Text2SQL-R1-7B` vs. `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` vs. `Qwen/Qwen2.5-Coder-7B-Instruct` vs. `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` vs. `griffith-bigdata/FINER-SQL-3B-v2` vs. `Qwen/Qwen2.5-Coder-3B-Instruct`
-* **Extractor & Versions:** `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.1`, `sqlglot` `30.33.0`
+* **Extractor & Versions:** `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.2`, `sqlglot` `30.33.0`
 * **Score Reports:** `benchmark/logs/bird_qwen3_8_27b_no_think_scores.json`, `benchmark/logs/bird_inkling_2_mini_no_think_scores.json`, `benchmark/logs/bird_qwen_coder_32b_scores.json`, `benchmark/logs/bird_omnisql_14b_scores.json`, `benchmark/logs/bird_omnisql_32b_scores.json`, `benchmark/logs/bird_arctic_text2sql_r1_7b_scores.json`, `benchmark/logs/bird_dory_4b_no_think_scores.json`, `benchmark/logs/bird_qwen_7b_scores.json`, `benchmark/logs/bird_arctic_excot_32b_scores.json`, `benchmark/logs/bird_finer_sql_3b_scores.json`, `benchmark/logs/bird_qwen_3b_scores.json`
 
 ### Headline Comparison
@@ -364,7 +364,7 @@ Evaluation on `Spider 2.0-Lite` (`multi`, `n = 250`): `Qwen/Qwen2.5-Coder-32B-In
 
 * **Dataset & Split:** `xlang-ai/Spider2` (`spider2-lite`, `250` rows: `142` BigQuery, `84` Snowflake, `24` SQLite across `105` databases)
 * **Models Compared:** `Qwen/Qwen2.5-Coder-32B-Instruct` vs. `seeklhy/OmniSQL-32B` vs. `Qwen/Qwen3.8-27B (thinking off)` vs. `seeklhy/OmniSQL-14B` vs. `thinkingmachines/Inkling-2-Mini (thinking off)` vs. `nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 (thinking off)` vs. `Snowflake/Qwen-2.5-coder-Arctic-ExCoT-32B` vs. `Snowflake/Arctic-Text2SQL-R1-7B` vs. `Qwen/Qwen2.5-Coder-7B-Instruct` vs. `Qwen/Qwen2.5-Coder-3B-Instruct` vs. `griffith-bigdata/FINER-SQL-3B-v2`
-* **Extractor & Versions:** `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.1`, `sqlglot` `30.33.0`
+* **Extractor & Versions:** `extract_fenced_or_last_sql`, `group_by_vibes` `0.2.2`, `sqlglot` `30.33.0`
 * **Score Reports:** `benchmark/logs/spider2_lite_qwen_coder_32b_scores.json`, `benchmark/logs/spider2_lite_omnisql_32b_scores.json`, `benchmark/logs/spider2_lite_qwen3_8_27b_no_think_scores.json`, `benchmark/logs/spider2_lite_omnisql_14b_scores.json`, `benchmark/logs/spider2_lite_inkling_2_mini_no_think_scores.json`, `benchmark/logs/spider2_lite_dory_4b_no_think_scores.json`, `benchmark/logs/spider2_lite_arctic_excot_32b_scores.json`, `benchmark/logs/spider2_lite_arctic_text2sql_r1_7b_scores.json`, `benchmark/logs/spider2_lite_qwen_7b_scores.json`, `benchmark/logs/spider2_lite_qwen_3b_scores.json`, `benchmark/logs/spider2_lite_finer_sql_3b_scores.json`
 
 ### Headline Comparison

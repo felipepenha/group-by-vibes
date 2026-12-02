@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-01
+
+### Changed
+
+- **Single-Source Benchmarks Documentation (`docs/mkdocs/benchmarks.md`, `mkdocs.yml`, `.github/workflows/docs.yml`):** Enabled `pymdownx.snippets` so the MkDocs Benchmarks page renders the full `benchmark/README.md` directly (including CLI usage, model specifications, BIRD Mini-Dev and Spider 2.0-Lite breakdowns, and official benchmark comparisons), added `benchmark/README.md` to the GitHub Pages workflow trigger, and updated `sync-docs`, `release`, and tests accordingly.
+
 ## [0.2.1] - 2026-12-01
 
 ### Added
@@ -87,3 +93,6 @@ Initial public pre-release of **group-by-vibes** — a standalone, `sqlglot`-onl
 
 [Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.1...HEAD
 [0.2.1]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.0...v0.2.1
+
+[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.1...v0.2.2
