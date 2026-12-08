@@ -20,6 +20,8 @@ metadata:
 
 Operate Google Colab runtimes from any repository using `google-colab-cli`.
 
+> **CLI-only rule:** Always operate Google Colab **strictly via `google-colab-cli`** (`colab new`, `colab upload`, `colab exec`, `colab run`, `colab install`, `colab download`, `colab stop`, etc.). **Never** fall back to automating Google Colab's web UI (`colab.research.google.com`) in a browser subagent to provision runtimes, upload notebooks, or execute cells. Only use `colab url` when the user explicitly requests a browser link, and only reference the Colab web UI when instructing the user to manually terminate orphan `[?]` sessions.
+>
 > **Platform note:** `google-colab-cli` supports **macOS and Linux** only.
 
 ---
@@ -198,7 +200,7 @@ colab new -s <name> --tpu V5E1                # TPU (V5E1, V6E1)
   COLAB_CLI_ASSIGN_RETRIES=6 COLAB_CLI_RETRY_BACKOFF=15 \
     colab --logtostderr new -s <name> --gpu A100
   ```
-- If the chosen GPU fails with `503` (capacity unavailable) or `400` (no entitlement), ask the user before falling back to another tier (e.g., `L4`, `T4`, or CPU).
+- If the chosen GPU fails with `503` (capacity unavailable) or `400` (no entitlement), keep retrying via CLI (`COLAB_CLI_ASSIGN_RETRIES` / `COLAB_CLI_RETRY_BACKOFF` or alternating user-approved accelerators via `colab new`) rather than falling back to the browser UI; ask the user before falling back to another tier (e.g., `L4`, `T4`, or CPU).
 
 ### Access & Cleanup
 ```bash
@@ -216,6 +218,8 @@ colab stop -s <name>            # Shut down kernel, terminate VM, remove local e
 ## 4. Interacting with a Session
 
 A session is a live Jupyter kernel in `/content`. **Kernel state persists across `colab exec` calls** until `restart-kernel` or `stop`.
+
+> **WebSocket proxy block handling:** If `colab exec` or `colab ssh` fails because a local HTTP proxy rejects WebSocket upgrades (`403 Forbidden: WebSocket upgrades are not allowed` / `WebSocketConnectionClosedException`), **stop any newly created VM immediately** (`colab stop -s <name>`), do **not** switch to browser automation or bypass the proxy, and report the blocker to the user.
 
 ### Execute Code
 ```bash

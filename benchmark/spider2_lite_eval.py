@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import importlib.metadata
+import inspect
 import io
 import json
 import os
@@ -476,12 +477,41 @@ def _resolve_model(model: str) -> str:
     return MODEL_PRESETS.get(model, model)
 
 
+def _has_python_chat_template(tokenizer: Any) -> bool:
+    """Return True for tokenizers using Python chat encoding without a Jinja `chat_template`."""
+    if getattr(tokenizer, "chat_template", None):
+        return False
+    apply_fn = getattr(tokenizer, "apply_chat_template", None)
+    if not callable(apply_fn):
+        return False
+    try:
+        params = inspect.signature(apply_fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return any(
+        name in params for name in ("reasoning_effort", "enable_thinking", "preserve_thinking")
+    )
+
+
 def _build_chat_prompt(
     tokenizer: Any,
     prompt_text: str,
     *,
     enable_thinking: bool | None = None,
 ) -> str:
+    if _has_python_chat_template(tokenizer):
+        kwargs: dict[str, Any] = {
+            "tokenize": False,
+            "add_generation_prompt": True,
+        }
+        if enable_thinking is not None:
+            kwargs["enable_thinking"] = enable_thinking
+        return str(
+            tokenizer.apply_chat_template(
+                [{"role": "user", "content": prompt_text}],
+                **kwargs,
+            )
+        )
     if getattr(tokenizer, "chat_template", None):
         kwargs: dict[str, Any] = {
             "tokenize": False,
@@ -671,10 +701,13 @@ def _load_hf_model(
     *,
     dtype_val: Any,
     device_map: str | None = None,
+    trust_remote_code: bool = False,
 ) -> Any:
     kwargs: dict[str, Any] = {}
     if device_map is not None:
         kwargs["device_map"] = device_map
+    if trust_remote_code:
+        kwargs["trust_remote_code"] = True
     try:
         return auto_model_cls.from_pretrained(model_id, dtype=dtype_val, **kwargs)
     except TypeError:
@@ -693,6 +726,7 @@ def _create_hf_batch_iterator(
     batch_size: int,
     dtype_name: str,
     enable_thinking: bool | None = None,
+    trust_remote_code: bool = False,
 ) -> Iterator[tuple[BatchResults, float]]:
     try:
         import torch
@@ -709,7 +743,8 @@ def _create_hf_batch_iterator(
     }
     dtype_val = dtype_map[dtype_name]
 
-    tokenizer = AutoTokenizer.from_pretrained(model_id)
+    tok_kwargs: dict[str, Any] = {"trust_remote_code": True} if trust_remote_code else {}
+    tokenizer = AutoTokenizer.from_pretrained(model_id, **tok_kwargs)
     pad_token_id = _resolve_pad_token_id(tokenizer)
     if batch_size > 1:
         if pad_token_id is None:
@@ -727,6 +762,7 @@ def _create_hf_batch_iterator(
             model_id,
             dtype_val=dtype_val,
             device_map="auto",
+            trust_remote_code=trust_remote_code,
         )
     else:
         device = "mps" if torch.backends.mps.is_available() else "cpu"
@@ -734,6 +770,7 @@ def _create_hf_batch_iterator(
             AutoModelForCausalLM,
             model_id,
             dtype_val=dtype_val,
+            trust_remote_code=trust_remote_code,
         ).to(device)
     model.eval()
 
@@ -797,6 +834,11 @@ def _create_vllm_batch_iterator(
     prefix_caching: bool | None,
     seed: int,
     enable_thinking: bool | None = None,
+    trust_remote_code: bool = False,
+    language_model_only: bool = False,
+    kv_cache_dtype: str | None = None,
+    gpu_memory_utilization: float | None = None,
+    max_num_seqs: int | None = None,
 ) -> Iterator[tuple[BatchResults, float]]:
     try:
         from vllm import LLM, SamplingParams
@@ -814,17 +856,46 @@ def _create_vllm_batch_iterator(
         llm_kwargs["max_model_len"] = max_model_len
     if prefix_caching is not None:
         llm_kwargs["enable_prefix_caching"] = prefix_caching
+    if trust_remote_code:
+        llm_kwargs["trust_remote_code"] = True
+    if language_model_only:
+        llm_kwargs["language_model_only"] = True
+    if kv_cache_dtype is not None:
+        llm_kwargs["kv_cache_dtype"] = kv_cache_dtype
+    if gpu_memory_utilization is not None:
+        llm_kwargs["gpu_memory_utilization"] = gpu_memory_utilization
+    if max_num_seqs is not None:
+        llm_kwargs["max_num_seqs"] = max_num_seqs
 
     llm = LLM(**llm_kwargs)
     tokenizer = llm.get_tokenizer()
+    use_python_template = _has_python_chat_template(tokenizer)
     add_special_tokens = not bool(getattr(tokenizer, "chat_template", None))
 
     prepared_items: list[tuple[dict[str, Any], list[int], int]] = []
     for row, prompt_text in zip(pending, raw_prompts, strict=True):
-        chat_prompt = _build_chat_prompt(
-            tokenizer, prompt_text, enable_thinking=enable_thinking
-        )
-        raw_ids = tokenizer.encode(chat_prompt, add_special_tokens=add_special_tokens)
+        if use_python_template:
+            chat_kwargs: dict[str, Any] = {
+                "tokenize": True,
+                "add_generation_prompt": True,
+            }
+            if enable_thinking is not None:
+                chat_kwargs["enable_thinking"] = enable_thinking
+            raw_encoded = tokenizer.apply_chat_template(
+                [{"role": "user", "content": prompt_text}],
+                **chat_kwargs,
+            )
+            if isinstance(raw_encoded, dict) or hasattr(raw_encoded, "get"):
+                raw_ids = raw_encoded["input_ids"]
+                if raw_ids and isinstance(raw_ids[0], (list, tuple)):
+                    raw_ids = raw_ids[0]
+            else:
+                raw_ids = raw_encoded
+        else:
+            chat_prompt = _build_chat_prompt(
+                tokenizer, prompt_text, enable_thinking=enable_thinking
+            )
+            raw_ids = tokenizer.encode(chat_prompt, add_special_tokens=add_special_tokens)
         token_ids = [int(tok) for tok in raw_ids]
         effective_max_tokens = max_new_tokens
         if max_model_len is not None:
@@ -878,11 +949,29 @@ def run_generate(args: argparse.Namespace) -> int:
         raise ValueError(f"`--max-model-len` must be >= 1, got {args.max_model_len}.")
     if args.max_schema_chars is not None and args.max_schema_chars < 1:
         raise ValueError(f"`--max-schema-chars` must be >= 1, got {args.max_schema_chars}.")
+    if args.gpu_memory_utilization is not None and not (0.0 < args.gpu_memory_utilization <= 1.0):
+        raise ValueError(
+            "`--gpu-memory-utilization` must be in (0.0, 1.0], "
+            f"got {args.gpu_memory_utilization}."
+        )
+    max_num_seqs = getattr(args, "max_num_seqs", None)
+    if max_num_seqs is not None and max_num_seqs < 1:
+        raise ValueError(f"`--max-num-seqs` must be >= 1, got {max_num_seqs}.")
     if args.backend == "hf":
         if args.max_model_len is not None:
             raise ValueError("`--max-model-len` is only supported with `--backend vllm`.")
         if args.prefix_caching is not None:
             raise ValueError("`--prefix-caching` is only supported with `--backend vllm`.")
+        if args.language_model_only:
+            raise ValueError("`--language-model-only` is only supported with `--backend vllm`.")
+        if args.kv_cache_dtype is not None:
+            raise ValueError("`--kv-cache-dtype` is only supported with `--backend vllm`.")
+        if args.gpu_memory_utilization is not None:
+            raise ValueError(
+                "`--gpu-memory-utilization` is only supported with `--backend vllm`."
+            )
+        if max_num_seqs is not None:
+            raise ValueError("`--max-num-seqs` is only supported with `--backend vllm`.")
 
     raw_dialect = args.dialect.strip().lower()
     if raw_dialect == "all":
@@ -982,6 +1071,11 @@ def run_generate(args: argparse.Namespace) -> int:
             prefix_caching=args.prefix_caching,
             seed=args.seed,
             enable_thinking=enable_thinking,
+            trust_remote_code=args.trust_remote_code,
+            language_model_only=args.language_model_only,
+            kv_cache_dtype=args.kv_cache_dtype,
+            gpu_memory_utilization=args.gpu_memory_utilization,
+            max_num_seqs=max_num_seqs,
         )
     else:
         batch_iter = _create_hf_batch_iterator(
@@ -992,6 +1086,7 @@ def run_generate(args: argparse.Namespace) -> int:
             batch_size=effective_batch_size,
             dtype_name=args.dtype,
             enable_thinking=enable_thinking,
+            trust_remote_code=args.trust_remote_code,
         )
 
     sqlglot_ver = importlib.metadata.version("sqlglot")
@@ -1281,6 +1376,38 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Explicitly set `enable_thinking` in `tokenizer.apply_chat_template` "
             "(e.g. `--no-enable-thinking` to disable reasoning mode)."
+        ),
+    )
+    gen.add_argument(
+        "--trust-remote-code",
+        action="store_true",
+        default=False,
+        help="Forward `trust_remote_code=True` when loading model/tokenizer.",
+    )
+    gen.add_argument(
+        "--language-model-only",
+        action="store_true",
+        default=False,
+        help="Skip vision tower weights in vLLM (`--backend vllm` only).",
+    )
+    gen.add_argument(
+        "--kv-cache-dtype",
+        default=None,
+        help="Optional vLLM KV cache dtype (e.g. 'fp8', 'nvfp4'; `--backend vllm` only).",
+    )
+    gen.add_argument(
+        "--gpu-memory-utilization",
+        type=float,
+        default=None,
+        help="Optional vLLM GPU memory utilization fraction in (0, 1] (`--backend vllm` only).",
+    )
+    gen.add_argument(
+        "--max-num-seqs",
+        type=int,
+        default=None,
+        help=(
+            "Optional vLLM max concurrent sequences "
+            "(useful for hybrid Mamba/GDN models; `--backend vllm` only)."
         ),
     )
     gen.add_argument(

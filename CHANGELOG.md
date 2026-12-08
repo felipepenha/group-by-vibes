@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Qwen4-35B-A3B Benchmark Evaluations (`benchmark/logs/`, `benchmark/README.md`):** Added full 500-row BIRD Mini-Dev SQLite (`0.4342` `SQL-BLEU`, `#1`; `4.2%` `Exact Match Accuracy`, `#1`; `95.4%` `Valid SQL Rate`) and 250-row Spider 2.0-Lite multi-dialect (`0.1504` `SQL-BLEU`, `#1`; `47.6%` `Valid SQL Rate`) evaluations in `BF16` with thinking disabled for `Qwen/Qwen4-35B-A3B`, plus updated Model Specifications (`56.82B` total / `35B` MoE `3B` active + `20B` N-gram + `2B` MTP, `113.65 GB` / `105.84 GiB`, `33` shards) and comparative takeaways.
+- **Qwen4 Tokenizer & vLLM Runner Flags (`benchmark/bird_eval.py`, `benchmark/spider2_lite_eval.py`):** Added Python chat-template detection (`_has_python_chat_template`) for tokenizers without a Jinja `chat_template` string (such as `Qwen4Tokenizer`) and added `--trust-remote-code`, `--language-model-only`, `--kv-cache-dtype`, `--gpu-memory-utilization`, and `--max-num-seqs` flags with unit tests.
+
+### Changed
+
+- **Colab CLI Skill Policy (`.agents/skills/colab-cli/`):** Enforced strictly CLI-only Google Colab execution and explicit WebSocket proxy error handling in `SKILL.md` and skill documentation tests.
+
 ## [0.2.3] - 2026-12-01
 
 ### Changed

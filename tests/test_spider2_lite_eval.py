@@ -371,3 +371,112 @@ def test_sync_benchmark_and_sync_docs_support_spider2_lite(
     assert parsed_s2.dialect_table is not None
     assert "`bigquery`" in parsed_s2.dialect_table
 
+
+def test_spider2_vllm_qwen4_python_chat_template_and_flag_validation(
+    spider2_eval: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    parser = spider2_eval.build_parser()
+    for bad_argv in (
+        ["generate", "--output", "o.jsonl", "--backend", "hf", "--language-model-only"],
+        ["generate", "--output", "o.jsonl", "--backend", "hf", "--kv-cache-dtype", "fp8"],
+        ["generate", "--output", "o.jsonl", "--backend", "hf", "--gpu-memory-utilization", "0.9"],
+        ["generate", "--output", "o.jsonl", "--backend", "vllm", "--gpu-memory-utilization", "0.0"],
+        ["generate", "--output", "o.jsonl", "--backend", "hf", "--max-num-seqs", "128"],
+        ["generate", "--output", "o.jsonl", "--backend", "vllm", "--max-num-seqs", "0"],
+    ):
+        with pytest.raises(ValueError):
+            spider2_eval.run_generate(parser.parse_args(bad_argv))
+
+    _scaffold_spider2_dir(tmp_path)
+    calls: list[dict[str, Any]] = []
+    seen_llm_kwargs: dict[str, Any] = {}
+
+    class FakeQwen4Tokenizer:
+        chat_template = None
+
+        def apply_chat_template(
+            self,
+            messages: list[dict[str, str]],
+            *,
+            add_generation_prompt: bool = True,
+            tokenize: bool = False,
+            enable_thinking: bool | None = None,
+            reasoning_effort: str | None = None,
+            preserve_thinking: bool | None = True,
+        ) -> list[int] | str:
+            calls.append(
+                {
+                    "tokenize": tokenize,
+                    "enable_thinking": enable_thinking,
+                    "add_generation_prompt": add_generation_prompt,
+                    "reasoning_effort": reasoning_effort,
+                    "preserve_thinking": preserve_thinking,
+                }
+            )
+            if not tokenize:
+                return messages[0]["content"]
+            return [248045, 846, 198]
+
+        def encode(self, _prompt: str, *, add_special_tokens: bool = True) -> list[int]:
+            raise AssertionError("Qwen4 Python encoder path should not call tokenizer.encode")
+
+    class FakeSamplingParams:
+        def __init__(self, **kwargs: Any) -> None:
+            self.kwargs = kwargs
+
+    class FakeLLM:
+        def __init__(self, **kwargs: Any) -> None:
+            seen_llm_kwargs.update(kwargs)
+
+        def get_tokenizer(self) -> FakeQwen4Tokenizer:
+            return FakeQwen4Tokenizer()
+
+        def generate(self, prompts: list[dict[str, list[int]]], _params: list[Any]) -> list[Any]:
+            return [
+                SimpleNamespace(
+                    outputs=[SimpleNamespace(text="```sql\nSELECT 1\n```", finish_reason="stop")]
+                )
+                for _ in prompts
+            ]
+
+    fake_vllm = ModuleType("vllm")
+    fake_vllm.LLM = FakeLLM  # type: ignore[attr-defined]
+    fake_vllm.SamplingParams = FakeSamplingParams  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+
+    out_jsonl = tmp_path / "spider2_qwen4.jsonl"
+    rc = spider2_eval.main(
+        [
+            "generate",
+            "--output",
+            str(out_jsonl),
+            "--spider2-dir",
+            str(tmp_path),
+            "--backend",
+            "vllm",
+            "--trust-remote-code",
+            "--language-model-only",
+            "--kv-cache-dtype",
+            "fp8",
+            "--gpu-memory-utilization",
+            "0.92",
+            "--max-num-seqs",
+            "128",
+            "--no-enable-thinking",
+            "--model",
+            "Qwen/Qwen4-35B-A3B",
+        ]
+    )
+    assert rc == 0
+    assert seen_llm_kwargs == {
+        "model": "Qwen/Qwen4-35B-A3B",
+        "dtype": "bfloat16",
+        "trust_remote_code": True,
+        "language_model_only": True,
+        "kv_cache_dtype": "fp8",
+        "gpu_memory_utilization": 0.92,
+        "max_num_seqs": 128,
+    }
+    assert len(calls) == 3
+    assert all(c["tokenize"] is True and c["enable_thinking"] is False for c in calls)
+

@@ -331,6 +331,10 @@ def test_build_parser_defaults_and_new_flags(bird_eval: ModuleType) -> None:
     assert defaults.max_model_len is None
     assert defaults.prefix_caching is None
     assert defaults.resume is False
+    assert defaults.trust_remote_code is False
+    assert defaults.language_model_only is False
+    assert defaults.kv_cache_dtype is None
+    assert defaults.gpu_memory_utilization is None
 
     custom = parser.parse_args(
         [
@@ -346,6 +350,12 @@ def test_build_parser_defaults_and_new_flags(bird_eval: ModuleType) -> None:
             "--max-model-len",
             "4096",
             "--no-prefix-caching",
+            "--trust-remote-code",
+            "--language-model-only",
+            "--kv-cache-dtype",
+            "fp8",
+            "--gpu-memory-utilization",
+            "0.92",
             "--resume",
         ]
     )
@@ -354,6 +364,10 @@ def test_build_parser_defaults_and_new_flags(bird_eval: ModuleType) -> None:
     assert custom.dtype == "auto"
     assert custom.max_model_len == 4096
     assert custom.prefix_caching is False
+    assert custom.trust_remote_code is True
+    assert custom.language_model_only is True
+    assert custom.kv_cache_dtype == "fp8"
+    assert custom.gpu_memory_utilization == 0.92
     assert custom.resume is True
 
 
@@ -662,6 +676,11 @@ def test_run_generate_validation_resume_grouping_and_vllm_dispatch(
         ["generate", "--output", "o.jsonl", "--backend", "vllm", "--max-model-len", "0"],
         ["generate", "--output", "o.jsonl", "--backend", "hf", "--max-model-len", "4096"],
         ["generate", "--output", "o.jsonl", "--backend", "hf", "--prefix-caching"],
+        ["generate", "--output", "o.jsonl", "--backend", "hf", "--language-model-only"],
+        ["generate", "--output", "o.jsonl", "--backend", "hf", "--kv-cache-dtype", "fp8"],
+        ["generate", "--output", "o.jsonl", "--backend", "hf", "--gpu-memory-utilization", "0.9"],
+        ["generate", "--output", "o.jsonl", "--backend", "vllm", "--gpu-memory-utilization", "0.0"],
+        ["generate", "--output", "o.jsonl", "--backend", "vllm", "--gpu-memory-utilization", "1.5"],
         ["generate", "--output", "o.jsonl", "--dialect", "oracle"],
     ):
         with pytest.raises(ValueError):
@@ -815,3 +834,118 @@ def test_build_chat_prompt_inkling_thinking_off(bird_eval: Any) -> None:
     assert calls[0]["reasoning_effort"] == "none"
     assert "enable_thinking" not in calls[0]
     assert prompt.endswith("<|message_model|><|content_text|>")
+
+
+def test_vllm_qwen4_python_chat_template_and_extra_flags(
+    bird_eval: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, Any]] = []
+    state: dict[str, Any] = {"llm_kwargs": None, "generate_calls": []}
+
+    class FakeQwen4Tokenizer:
+        chat_template = None
+
+        def apply_chat_template(
+            self,
+            messages: list[dict[str, str]],
+            *,
+            add_generation_prompt: bool = True,
+            tokenize: bool = False,
+            enable_thinking: bool | None = None,
+            reasoning_effort: str | None = None,
+            preserve_thinking: bool | None = True,
+        ) -> dict[str, list[int]] | str:
+            calls.append(
+                {
+                    "messages": messages,
+                    "add_generation_prompt": add_generation_prompt,
+                    "tokenize": tokenize,
+                    "enable_thinking": enable_thinking,
+                    "reasoning_effort": reasoning_effort,
+                    "preserve_thinking": preserve_thinking,
+                }
+            )
+            if not tokenize:
+                return f"<qwen4>{messages[0]['content']}</qwen4>"
+            return {"input_ids": [248045, 846, 198]}
+
+        def encode(self, _prompt: str, *, add_special_tokens: bool = True) -> list[int]:
+            raise AssertionError("Qwen4 Python encoder path should not call tokenizer.encode")
+
+    class FakeSamplingParams:
+        def __init__(self, **kwargs: Any) -> None:
+            self.kwargs = kwargs
+
+    class FakeLLM:
+        def __init__(self, **kwargs: Any) -> None:
+            state["llm_kwargs"] = dict(kwargs)
+            self._tok = FakeQwen4Tokenizer()
+
+        def get_tokenizer(self) -> FakeQwen4Tokenizer:
+            return self._tok
+
+        def generate(self, prompts: list[dict[str, Any]], sampling_params: Any) -> list[Any]:
+            state["generate_calls"].append(
+                {"prompts": prompts, "sampling_params": sampling_params}
+            )
+            return [
+                SimpleNamespace(outputs=[SimpleNamespace(text="SELECT 1", finish_reason="stop")])
+                for _ in prompts
+            ]
+
+    fake_vllm = ModuleType("vllm")
+    fake_vllm.LLM = FakeLLM  # type: ignore[attr-defined]
+    fake_vllm.SamplingParams = FakeSamplingParams  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+
+    assert bird_eval._has_python_chat_template(FakeQwen4Tokenizer()) is True
+    rendered = bird_eval._build_chat_prompt(
+        FakeQwen4Tokenizer(), "SELECT 1", enable_thinking=False
+    )
+    assert rendered == "<qwen4>SELECT 1</qwen4>"
+    assert calls[0]["tokenize"] is False
+    assert calls[0]["enable_thinking"] is False
+
+    batches = list(
+        bird_eval._create_vllm_batch_iterator(
+            pending=_sample_rows(1),
+            raw_prompts=["P1"],
+            model_id="Qwen/Qwen4-35B-A3B",
+            max_new_tokens=64,
+            chunk_size=1,
+            dtype_name="bfloat16",
+            max_model_len=4096,
+            prefix_caching=True,
+            seed=42,
+            enable_thinking=False,
+            trust_remote_code=True,
+            language_model_only=True,
+            kv_cache_dtype="fp8",
+            gpu_memory_utilization=0.92,
+            max_num_seqs=128,
+        )
+    )
+    assert len(batches) == 1
+    assert state["llm_kwargs"] == {
+        "model": "Qwen/Qwen4-35B-A3B",
+        "dtype": "bfloat16",
+        "max_model_len": 4096,
+        "enable_prefix_caching": True,
+        "trust_remote_code": True,
+        "language_model_only": True,
+        "kv_cache_dtype": "fp8",
+        "gpu_memory_utilization": 0.92,
+        "max_num_seqs": 128,
+    }
+    assert calls[1]["tokenize"] is True
+    assert calls[1]["enable_thinking"] is False
+    assert state["generate_calls"][0]["prompts"] == [{"prompt_token_ids": [248045, 846, 198]}]
+
+    parser = bird_eval.build_parser()
+    for bad_argv in (
+        ["generate", "--output", "o.jsonl", "--backend", "hf", "--max-num-seqs", "128"],
+        ["generate", "--output", "o.jsonl", "--backend", "vllm", "--max-num-seqs", "0"],
+    ):
+        with pytest.raises(ValueError):
+            bird_eval.run_generate(parser.parse_args(bad_argv))

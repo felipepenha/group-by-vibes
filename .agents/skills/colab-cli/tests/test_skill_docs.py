@@ -100,6 +100,8 @@ class SkillDocsTests(unittest.TestCase):
             "colab edit",
             "bare `colab ssh`",
             "colab stop -s <name>",
+            "CLI-only",
+            "WebSocket upgrades are not allowed",
             f"uvx --from {colab_helper.COLAB_CLI_PACKAGE} colab",
         ):
             self.assertIn(token, skill, f"Missing required guidance {token!r} in SKILL.md")
