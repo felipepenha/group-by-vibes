@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-08
+
 ### Added
 
 - **Qwen4-35B-A3B Benchmark Evaluations (`benchmark/logs/`, `benchmark/README.md`):** Added full 500-row BIRD Mini-Dev SQLite (`0.4342` `SQL-BLEU`, `#1`; `4.2%` `Exact Match Accuracy`, `#1`; `95.4%` `Valid SQL Rate`) and 250-row Spider 2.0-Lite multi-dialect (`0.1504` `SQL-BLEU`, `#1`; `47.6%` `Valid SQL Rate`) evaluations in `BF16` with thinking disabled for `Qwen/Qwen4-35B-A3B`, plus updated Model Specifications (`56.82B` total / `35B` MoE `3B` active + `20B` N-gram + `2B` MTP, `113.65 GB` / `105.84 GiB`, `33` shards) and comparative takeaways.
@@ -108,3 +110,6 @@ Initial public pre-release of **group-by-vibes** — a standalone, `sqlglot`-onl
 [0.1.3]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.2...v0.1.3
 [0.1.0]: https://github.com/felipepenha/group-by-vibes/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/felipepenha/group-by-vibes/releases/tag/v0.0.1
+
+[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.3...v0.2.4
