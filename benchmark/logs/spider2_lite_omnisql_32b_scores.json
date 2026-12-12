@@ -10,7 +10,7 @@
     "dialect": "multi",
     "extractor": "extract_fenced_or_last_sql",
     "truncated_count": 7,
-    "group_by_vibes_version": "0.2.4",
+    "group_by_vibes_version": "0.2.5",
     "sqlglot_version": "30.33.0"
   },
   "overall": {

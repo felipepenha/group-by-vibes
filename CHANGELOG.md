@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-11
+
 ### Added
 
 - **LangSmith Eval Example Documentation (`docs/mkdocs/langsmith-eval-example.md`, `mkdocs.yml`, `docs/mkdocs/index.md`):** Added a quickstart guide demonstrating how to connect `group-by-vibes` to a traced LangChain + LangGraph + LangSmith batch evaluation workflow against a LangSmith-hosted golden dataset (with optional thread-safe per-trace row scoring, framework-agnostic framing, and verified executable doc snippets).
@@ -115,3 +117,6 @@ Initial public pre-release of **group-by-vibes** — a standalone, `sqlglot`-onl
 [0.1.3]: https://github.com/felipepenha/group-by-vibes/compare/v0.1.2...v0.1.3
 [0.1.0]: https://github.com/felipepenha/group-by-vibes/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/felipepenha/group-by-vibes/releases/tag/v0.0.1
+
+[Unreleased]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/felipepenha/group-by-vibes/compare/v0.2.4...v0.2.5
