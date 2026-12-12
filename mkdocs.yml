@@ -90,4 +90,5 @@ nav:
       - measurements/index.md
       - Valid SQL Rate: measurements/valid-sql-rate.md
       - Wildcard Detector: measurements/wildcard-detector.md
+  - LangSmith Eval Example: langsmith-eval-example.md
   - Benchmarks: benchmarks.md

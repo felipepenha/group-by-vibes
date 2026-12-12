@@ -96,13 +96,15 @@ All five evaluators inherit from `BaseEvaluator`:
 2. Call `compute()` to finalize a JSON-serializable `dict`. Calling `compute()` with positional arguments raises `TypeError` on `ComponentMatching`, `ExactMatching`, `ValidSqlRate`, and `WildcardDetector` (`SqlBleu.compute(smooth=False)` accepts an optional `smooth` argument), and calling `compute()` before adding at least one example raises `ValueError` across all five evaluators.
 3. `compute()` automatically calls `reset()` after computing the final payload so an evaluator instance can be reused cleanly across evaluation splits.
 
-### Stateless Helpers & Thread Safety
+### Thread Safety & End-to-End Pipelines
 
 `BaseEvaluator` instances (`SqlBleu`, `ValidSqlRate`, `WildcardDetector`, `ComponentMatching`, `ExactMatching`) maintain single-writer accumulators without internal locks. For concurrent execution (e.g., `ThreadPoolExecutor` workers screening live agent queries):
 
 * Instantiate one evaluator per worker thread,
 * Funnel updates through a single aggregator thread, or
 * Call the stateless `compute_*` functions (`compute_sql_bleu`, `compute_component_matching`, `compute_exact_matching`, `compute_valid_sql_rate`, `compute_wildcard_detector`), which instantiate fresh local state per call.
+
+See the **[LangSmith Eval Example](langsmith-eval-example.md)** quickstart to see how `group-by-vibes` plugs into a traced LangChain + LangGraph + LangSmith batch evaluation workflow (the same `compute_*` pattern works with any LLM workflow or eval framework).
 
 ### Raw LLM Extraction (`extract_fenced_or_last_sql`)
 
